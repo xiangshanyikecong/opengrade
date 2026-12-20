@@ -1735,11 +1735,14 @@ function classCountMap() {
   }
   return byClass;
 }
-// classGroupsForPicker 按当前视图模式生成分组 [{name, classes[]}],每个有学生的班级恰好出现一次
+// classGroupsForPicker 按当前视图模式生成分组 [{key, name, classes[]}]:
+// key 是视图内唯一的稳定标识,供「全选本组」按组定位(显示名可能重复:组织架构的"高一"
+// 与按班名推断的"高一"、自定义分类名"未加入分类"与兜底组)。
 function classGroupsForPicker(byClass, mode) {
   const all = Object.keys(byClass).sort(natClassSort);
   if (!all.length) return [];
   const exists = new Set(all);
+  const finish = (groups, prefix) => groups.map((g, i) => ({ key: prefix + i, name: g.name, classes: g.classes }));
   if (mode === "custom" && schoolClassGroups.length) {
     // 自定义分类允许交叠:同一个班可在多个分类里出现(如 三年二班 ∈ 数学提升班 ∩ 语文组),
     // 勾选状态按班级名共享;这里不能跨组去重,否则后面的分类会整个消失。
@@ -1751,16 +1754,16 @@ function classGroupsForPicker(byClass, mode) {
     }
     const rest = all.filter(c => !inAny.has(c));
     if (rest.length) groups.push({ name: "未加入分类", classes: rest });
-    return groups;
+    return finish(groups, "custom:");
   }
-  // 按年级:组织架构配置优先;未配置的班级按名称推断年级;推不出的归「其他班级」
-  const map = new Map(), officialOrder = [], inOfficial = new Set();
+  // 按年级:组织架构配置优先;未配置的班级按名称推断年级(同名并入同组);推不出的归「其他班级」
+  const byName = new Map(), order = [], inOfficial = new Set();
   for (const g of schoolGrades) {
     const classes = (g.classes || []).filter(c => exists.has(c) && !inOfficial.has(c));
     if (classes.length) {
       classes.forEach(c => inOfficial.add(c));
-      officialOrder.push(g.name);
-      map.set(g.name, classes);
+      order.push(g.name);
+      byName.set(g.name, classes);
     }
   }
   const guessed = new Map(), rest = [];
@@ -1770,10 +1773,13 @@ function classGroupsForPicker(byClass, mode) {
     if (g) { if (!guessed.has(g)) guessed.set(g, []); guessed.get(g).push(c); }
     else rest.push(c);
   }
-  const groups = officialOrder.map(name => ({ name, classes: map.get(name).sort(natClassSort) }));
-  for (const name of [...guessed.keys()].sort(natClassSort)) groups.push({ name, classes: guessed.get(name) });
+  for (const name of [...guessed.keys()].sort(natClassSort)) {
+    if (byName.has(name)) byName.set(name, byName.get(name).concat(guessed.get(name)));
+    else { byName.set(name, guessed.get(name)); order.push(name); }
+  }
+  const groups = order.map(name => ({ name, classes: [...new Set(byName.get(name))].sort(natClassSort) }));
   if (rest.length) groups.push({ name: groups.length ? "其他班级" : "全部班级", classes: rest });
-  return groups;
+  return finish(groups, "grade:");
 }
 function hasEffectiveClassGroups() {
   const byClass = classCountMap();
@@ -1828,7 +1834,7 @@ function renderClassPicker() {
         <b>${OG.esc(g.name)}</b>
         <span class="hint">${g.classes.length} 个班 · ${nStu} 人${pickedN ? ` · 已选 ${pickedN} 个班` : ""}</span>
         <span style="flex:1"></span>
-        <button type="button" class="cr-mini" data-group="${OG.esc(g.name)}" onclick="toggleGroupClasses(this)">${allPicked ? "取消本组" : "全选本组"}</button>
+        <button type="button" class="cr-mini" data-gk="${OG.esc(g.key)}" onclick="toggleGroupClasses(this)">${allPicked ? "取消本组" : "全选本组"}</button>
       </div>
       <div class="cr-chips">${chipsHtml}</div>
     </div>`;
@@ -1881,10 +1887,11 @@ function toggleCreateClass(btn) {
   rosterManual = false;
   renderClassPicker();
 }
-// 全选/取消本组:data-group 记录分类名,按当前视图重新取该组班级(同班可在自定义分类里跨组共享勾选)
+// 全选/取消本组:data-gk 记录视图内唯一的组标识(显示名可能重复,不能按名称 find);
+// 班级勾选仍按班级名共享,自定义分类交叠时跨组同步。
 function toggleGroupClasses(btn) {
-  const name = btn && btn.dataset ? btn.dataset.group : "";
-  const g = classGroupsForPicker(classByClass, classViewMode).find(x => x.name === name);
+  const gk = btn && btn.dataset ? btn.dataset.gk : "";
+  const g = classGroupsForPicker(classByClass, classViewMode).find(x => x.key === gk);
   if (!g) return;
   if (g.classes.every(c => createPicked.has(c))) g.classes.forEach(c => createPicked.delete(c));
   else g.classes.forEach(c => createPicked.add(c));

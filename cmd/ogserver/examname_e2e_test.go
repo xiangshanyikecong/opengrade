@@ -108,3 +108,43 @@ func TestExamNameE2E(t *testing.T) {
 		t.Fatalf("学生端列表缺考试名称:%v", sresp)
 	}
 }
+
+// TestSetMetaRejectedKeepsState 回归:同时提交改名与非法日期被 400 拒绝后,
+// 内存里的名称不得被提前改掉(详情与摘要保持一致),随后成功保存也不落盘被拒名称。
+func TestSetMetaRejectedKeepsState(t *testing.T) {
+	dir := t.TempDir()
+	srv, err := newServer(dir, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(srv.Handler)
+	defer ts.Close()
+	admin := newClient(t, ts.URL)
+	admin.login("admin", "admin123")
+
+	var mb bytes.Buffer
+	writeMultipartForm(&mb, map[string]string{
+		"manual": "1", "name": "原名", "subject": "体育", "full": "100",
+		"roster": `[{"reg":"00000001","name":"李雷","class":"三年二班"}]`,
+	})
+	resp, data := admin.do("POST", "/api/v1/exams", &mb, "multipart/form-data; boundary="+multipartBoundary)
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("手工建考失败 %d: %s", resp.StatusCode, data)
+	}
+	var m map[string]any
+	_ = json.Unmarshal(data, &m)
+	id := m["id"].(string)
+
+	// 同时带新名称与非法日期:整体 400,名称不得被部分写入
+	admin.json("POST", "/api/v1/exams/"+id+"/meta", map[string]any{"name": "被拒名称", "examDate": "bad-date"}, http.StatusBadRequest)
+	d := admin.json("GET", "/api/v1/exams/"+id, nil, http.StatusOK)
+	if d["name"] != "原名" {
+		t.Fatalf("被拒请求不应改名称, 详情 name = %v", d["name"])
+	}
+	list := admin.jsonArr("GET", "/api/v1/exams", http.StatusOK)
+	for _, it := range list {
+		if it["id"] == id && it["name"] != "原名" {
+			t.Fatalf("列表名称应保持原名: %v", it["name"])
+		}
+	}
+}

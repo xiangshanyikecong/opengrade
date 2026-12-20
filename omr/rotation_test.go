@@ -109,3 +109,53 @@ func TestSkewAndOrientationTolerance(t *testing.T) {
 		})
 	}
 }
+
+// TestOrientationSymmetricAndContinuationPages 覆盖两类边界定向场景:
+//   - 180° 对称的纯主观版式(无考号无客观题,只有一道 135mm 作答框 + 卷种点 + 标题):
+//     旧评分只看作答框会打平,现按标题/卷种点等非对称身份特征定向;
+//   - 多页卡续页倒置:续页题框与首页不同,统一按 book[0] 矫正时只应使用各页共享身份区定向。
+func TestOrientationSymmetricAndContinuationPages(t *testing.T) {
+	assertTurnedUpright := func(t *testing.T, sheet *card.Sheet, img *image.Gray) {
+		t.Helper()
+		_, dbg, err := omr.Read(sheet, img, omr.Options{})
+		if err != nil {
+			t.Fatalf("读卡失败: %v", err)
+		}
+		// 180° 倒置的扫描帧里, sheet 左上角标内容落在图像右下象限;矫正后应识别到这个位置
+		if dbg.Locators[0].X <= img.Rect.Dx()/2 || dbg.Locators[0].Y <= img.Rect.Dy()/2 {
+			t.Fatalf("倒置扫描未转正: sheet TL 定位点 = %v,图像 %dx%d", dbg.Locators[0], img.Rect.Dx(), img.Rect.Dy())
+		}
+	}
+
+	t.Run("对称纯主观版式180度", func(t *testing.T) {
+		// 标题留空:只剩卷种点(第 1 点实心)这一处非对称身份特征可定向
+		l := card.Layout{Version: 2, Title: "", RegDigits: 0, Variant: "A", Columns: 2,
+			Subjectives: []card.SubjectiveSpec{{Kind: card.KindSubjective, Score: 100, HeightMM: 135}}}
+		sheet, err := l.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		base := shrinkGray(card.RenderPNG(sheet, nil).ToGray(), 0.5)
+		assertTurnedUpright(t, sheet, warpFitGray(base, 180, 1, 0.05))
+	})
+
+	t.Run("多页续页180度", func(t *testing.T) {
+		l := card.Layout{Version: 2, Title: "MULTI PAGE TEST", RegDigits: 8, Columns: 2,
+			Subjectives: []card.SubjectiveSpec{
+				{Kind: card.KindSubjective, Score: 10, HeightMM: 80},
+				{Kind: card.KindSubjective, Score: 10, HeightMM: 80},
+				{Kind: card.KindSubjective, Score: 10, HeightMM: 80},
+				{Kind: card.KindSubjective, Score: 10, HeightMM: 80},
+			}}
+		book, err := l.BuildBook()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(book) < 2 {
+			t.Fatalf("测试版式应分多页,实际 %d 页", len(book))
+		}
+		sheet := book[1] // 续页:题框配置与首页不同
+		base := shrinkGray(card.RenderPNG(sheet, nil).ToGray(), 0.5)
+		assertTurnedUpright(t, sheet, warpFitGray(base, 180, 1, 0.05))
+	})
+}

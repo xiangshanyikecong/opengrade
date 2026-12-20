@@ -215,6 +215,7 @@ document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => {
 });
 
 // —— 设计器:逐题编辑(一题一行,可单独删除/上下移动;批量插入一次加一段)——
+let designReady = false; // 初始默认题目不计入草稿保存;首屏恢复完成后才启用
 function addObj(kind = "choice", options = 4, score = 2, knowledge = "") {
   const div = document.createElement("div");
   div.className = "spec";
@@ -234,6 +235,7 @@ function addObj(kind = "choice", options = 4, score = 2, knowledge = "") {
   syncObjRow(div);
   $("objSpecs").appendChild(div);
   refreshQnos(); updateTotal();
+  if (designReady) scheduleDraft();
   return div;
 }
 function syncObjRow(div) {
@@ -269,10 +271,12 @@ function moveSpec(btn, dir) {
   if (dir < 0 && row.previousElementSibling) parent.insertBefore(row, row.previousElementSibling);
   if (dir > 0 && row.nextElementSibling) parent.insertBefore(row.nextElementSibling, row);
   refreshQnos();
+  scheduleDraft();
 }
 function delSpec(btn) {
   btn.closest(".spec").remove();
   refreshQnos(); updateTotal();
+  scheduleDraft();
 }
 function refreshQnos() {
   [...$("objSpecs").querySelectorAll(".spec")].forEach((row, i) => row.querySelector(".qno").textContent = i + 1);
@@ -298,19 +302,23 @@ function addSub(kind = "fillblank", label = "", score = 5, height = 16, parts = 
   div.innerHTML = `
     <span class="qno"></span>
     <select class="k"><option value="fillblank">填空</option><option value="subjective">解答</option></select>
-    <input type="text" class="l" value="${label}" placeholder="题干(可空)">
+    <input type="text" class="l" placeholder="题干(可空)">
     <input type="number" class="s" value="${score}" title="满分" oninput="updateTotal()">
     <button class="mv" title="上移" onclick="moveSpec(this,-1)">▲</button>
     <button class="mv" title="下移" onclick="moveSpec(this,1)">▼</button>
     <button class="del" title="删除本题" onclick="delSpec(this)">×</button>
     <input type="number" class="h" value="${height}" min="4" max="120" title="作答区高度 mm" style="grid-column:span 2">
     <input type="text" class="p" value="${parts}" placeholder="拆小问分值,如 6,5,6(留空=整题一问)" oninput="updateTotal()">
-    <input type="text" class="e" value="${elective}" placeholder="选做组(如 A;同组题互为多选一,2~4 道)" title="选做题:卡面印题号区,判分只取学生涂选的题">
+    <input type="text" class="e" placeholder="选做组(如 A;同组题互为多选一,2~4 道)" title="选做题:卡面印题号区,判分只取学生涂选的题">
     <input type="text" class="kn know" placeholder="知识点标签(可空,多个用 , 或 、 分隔)" title="用于学情掌握度分析">`;
   div.querySelector(".k").value = kind;
+  // 用户文本走 .value 赋值,不经 HTML 属性拼接(题干/选做组里的引号不再截断或注入)
+  div.querySelector(".l").value = label || "";
+  div.querySelector(".e").value = elective || "";
   if (knowledge) div.querySelector(".kn").value = knowledge;
   $("subSpecs").appendChild(div);
   updateTotal();
+  if (designReady) scheduleDraft();
   return div;
 }
 for (let i = 0; i < 20; i++) addObj("choice", 4, 2);
@@ -365,6 +373,7 @@ async function pickBank() {
 function insertBank() {
   const boxes = [...document.querySelectorAll("#bankPick input[type=checkbox]:checked")];
   let n = 0;
+  // addObj/addSub 内部已按 designReady 调度草稿保存;此处兜底一次保存带 bankId/answer 的最终 DOM
   for (const cb of boxes) {
     const it = bankCache.find(x => x.id === cb.dataset.id);
     if (!it) continue;
@@ -381,6 +390,7 @@ function insertBank() {
     n++;
   }
   $("pickMsg").textContent = `已插入 ${n} 题。建考时到教师工作台「新建考试」点「从题库带出」即可自动填答案。`;
+  scheduleDraft();
 }
 
 // —— 导入版式 JSON:反向回灌表单行(任何来源的版式都能回设计器继续编辑)——
@@ -586,18 +596,21 @@ function setAllObjScore() {
   if (!(v >= 0)) return;
   [...$("objSpecs").children].forEach(d => { d.querySelector(".s").value = v; });
   updateTotal();
+  scheduleDraft();
 }
 function setAllSubScore() {
   const v = +$("subScoreAll").value;
   if (!(v >= 0)) return;
   [...$("subSpecs").children].forEach(d => { d.querySelector(".s").value = v; });
   updateTotal();
+  scheduleDraft();
 }
 function setAllSubHeight() {
   const v = +$("subHeightAll").value;
   if (!(v >= 8)) return;
   [...$("subSpecs").children].forEach(d => { d.querySelector(".h").value = v; });
   updateTotal();
+  scheduleDraft();
 }
 
 function applyPaperDraft() {
@@ -662,21 +675,27 @@ $("download").onclick = () => {
 // 提示缩放 100% / 关闭页眉页脚。卡面四周预留 10mm 安全边距,普通打印机不会裁到定位块。
 async function printCard() {
   const layout = buildLayout();
-  const total = Math.max(1, pageCount);
   const w = window.open("", "_blank");
   if (!w) { alert("浏览器拦截了新窗口:请允许本页弹出窗口后重试,或改用「下载 SVG」打印。"); return; }
   try {
-    let sheets = "";
-    for (let p = 1; p <= total; p++) {
+    let sheets = "", total = 0;
+    for (let p = 1; p === 1 || p <= total; p++) {
       const res = await fetch(`/api/v1/cards?page=${p}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ layout }) });
       if (!res.ok) {
         let msg = "HTTP " + res.status;
         try { msg = (await res.json()).error || msg; } catch (_) { /* 非 JSON 响应 */ }
         throw new Error(msg);
       }
+      if (p === 1) { // 以当前打印版式的服务端响应为准,不用上次预览的 pageCount(避免漏页/越界)
+        const xp = parseInt(res.headers.get("X-Pages") || "1", 10);
+        total = Math.max(1, isNaN(xp) ? 1 : xp);
+      }
       const svg = (await res.text()).replace(/^<\?xml[^>]*\?>\s*/, "");
       sheets += `<div class="sheet">${svg}</div>`;
     }
+    // 打印成功生成后同步同一份版式:工作台新建考试带出的就是刚打印的这张卡
+    try { localStorage.setItem("og.lastLayout", JSON.stringify(layout)); } catch (_) { /* 忽略 */ }
+    saveDesignDraft();
     const title = String(layout.title || "答题卡").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
     w.document.open();
     w.document.write(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${title} · 打印</title><style>
@@ -725,6 +744,7 @@ function restoreDesignDraft() {
 document.getElementById("tab-design").addEventListener("input", scheduleDraft);
 document.getElementById("tab-design").addEventListener("change", scheduleDraft);
 restoreDesignDraft();
+designReady = true; // 恢复完成:之后的增删改移动/批量应用/题库插入都进入草稿
 // A3 两拼母版:同一空白卡印左右两份 + 裁切线(个性化按名册出卡走考试详情「打印 A/B 卷」)
 $("downloadImpose").onclick = async () => {
   $("designMsg").textContent = "";

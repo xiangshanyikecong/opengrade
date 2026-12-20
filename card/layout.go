@@ -26,7 +26,7 @@ const (
 	DPI     = 300.0
 	pxPerMM = DPI / 25.4
 
-	locatorSideMM  = 5.0 // 四角实心方块边长
+	locatorSideMM  = 5.0  // 四角实心方块边长
 	locatorInsetMM = 10.0 // 方块左上角距页边距离
 
 	// LocatorSideMM 导出定位角标边长(mm),供 OMR 侧按纸宽推算期望尺寸(拼版切分用)。
@@ -50,6 +50,9 @@ const (
 	pageDotPitch = 4.4   // 页点间距(mm)
 	pageDotSide  = 2.6   // 页点方块边长(mm)
 	pageDotRMM   = 1.05  // 页点判读采样半径(mm,只看方块内部避开边缘)
+	// pageMarkY 是页点/卷种点的行中心 y(mm):保持历史 11mm 不变,已打印旧 AB 卡补传时
+	// OMR 仍按原点位判读(标题文字单独下移到 13mm,不参与机器采样;点块上缘 9.7mm)。
+	pageMarkY = 11.0
 
 	codeFrameX = 150.0 // 考号码区装饰框左缘(mm):姓名框右缘不得越过(留 2mm 间隙)
 
@@ -97,11 +100,11 @@ func SplitKnowledge(s string) []string {
 
 // QuestionSpec 描述一道客观题(涂卡判读)。
 type QuestionSpec struct {
-	Kind      string   `json:"kind"`                // choice | judge | multiple
-	Options   int      `json:"options,omitempty"`   // choice/multiple: 2~6;judge 恒为 2
-	Score     float64  `json:"score,omitempty"`     // 分值,缺省 1
-	Knowledge string   `json:"knowledge,omitempty"` // 知识点标签(建考可录入,多个用 , / 、 分隔)
-	BankID    string   `json:"bankId,omitempty"`    // 来源题库题号(设计器选题带入,建考后回记使用史)
+	Kind      string  `json:"kind"`                // choice | judge | multiple
+	Options   int     `json:"options,omitempty"`   // choice/multiple: 2~6;judge 恒为 2
+	Score     float64 `json:"score,omitempty"`     // 分值,缺省 1
+	Knowledge string  `json:"knowledge,omitempty"` // 知识点标签(建考可录入,多个用 , / 、 分隔)
+	BankID    string  `json:"bankId,omitempty"`    // 来源题库题号(设计器选题带入,建考后回记使用史)
 	// OptionScores 是多选题逐选项分值(下标 0 = 选项 A):仅在评分方案
 	// MultiPartial="weighted" 时用于按所选选项分值占比给部分分;长度不足的
 	// 选项按 0 计。缺省时 weighted 退化为 ratio。
@@ -453,7 +456,7 @@ func (l Layout) geometryFor(pageNo, pageCount int, pageSubs []int) (geom, error)
 	// 距最近定位块 >30mm,不会粘连角标连通域。
 	if pageCount > 1 {
 		for i := 0; i < pageCount; i++ {
-			g.pageDots = append(g.pageDots, mmPt{pageDotRight - float64(pageCount-1-i)*pageDotPitch, g.title.y})
+			g.pageDots = append(g.pageDots, mmPt{pageDotRight - float64(pageCount-1-i)*pageDotPitch, pageMarkY})
 		}
 	}
 
@@ -461,7 +464,7 @@ func (l Layout) geometryFor(pageNo, pageCount int, pageSubs []int) (geom, error)
 	// 与页码文字(右缘 190)/页点(右缘 174)均不重叠,距最近定位块 >30mm。
 	if n.Variant == "A" || n.Variant == "B" {
 		for i := 0; i < 2; i++ {
-			g.variantDots = append(g.variantDots, mmPt{variantDotRight - float64(1-i)*pageDotPitch, g.title.y})
+			g.variantDots = append(g.variantDots, mmPt{variantDotRight - float64(1-i)*pageDotPitch, pageMarkY})
 		}
 	}
 
@@ -606,6 +609,7 @@ type Sheet struct {
 	pageSubs        []int  // 本页承载的全局主观题下标(0-based)
 	Layout          Layout // 规范化后的 v2 版式
 	Wpx, Hpx        int
+	Title           image.Point    // 卷头标题文本中心(px,朝向判定用:各页共享的身份区特征)
 	Locators        [4]image.Point // 定位方块中心(px),顺序 TL TR BL BR
 	LocatorSidePx   int
 	Choice          [][]image.Point // [题][选项] 涂卡圆心(px)
@@ -679,6 +683,7 @@ func (l Layout) buildSheet(pageNo, pageCount int, pageSubs []int) (*Sheet, error
 	for i, p := range g.locators {
 		s.Locators[i] = image.Point{mmToPx(p.x), mmToPx(p.y)}
 	}
+	s.Title = image.Point{mmToPx(g.title.x), mmToPx(g.title.y)}
 	for qi, q := range g.choice {
 		row := make([]image.Point, len(q))
 		for j, p := range q {

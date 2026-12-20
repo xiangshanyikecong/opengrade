@@ -4,12 +4,14 @@ package omr
 //   - shapeCtx.solidSquare: 原图尺度的旋转无关实心方块判定(替代只认轴对齐的方角/实心度闸门),
 //     让旋转倾斜扫描的定位角标同样能被连通域闸门与比例校准识别,且不误收实心涂卡圆;
 //   - matchQuadGlobal: 不依赖象限先验的全局四角相似匹配(旋转大到角标跨象限时的兜底);
-//   - orientLocators: 四角方块彼此同构,按版面内容(涂卡圆/作答框边线/码区)给
-//     0/90/180/270° 四种循环排布打分,自动转正扫描倒置或横放的答题卡。
+//   - orientLocators: 四角方块彼此同构,按各页共享的身份区特征(涂卡圆/考号码区/卷头标题/
+//     页点卷种点)给 0/90/180/270° 四种循环排布打分,自动转正扫描倒置或横放的答题卡。
+//     只用身份区(不用主观题框):多页卡续页与首页题框不同,统一按 book[0] 矫正时不能误判。
 
 import (
 	"image"
 	"math"
+	"strings"
 
 	"github.com/opengrade/opengrade/card"
 )
@@ -219,9 +221,11 @@ func matchQuadGlobal(blobs []blob, small *bitmap, sheet *card.Sheet, ds int, sha
 	return true
 }
 
-// orientationScore 按版面内容给"版面→原图"单应打分(0~1):
-// 正确朝向时涂卡圆印圈/填涂、主观题作答框边线、码区图形都落在预测位置;
+// orientationScore 按版面**共享身份区**给"版面→原图"单应打分(0~1):
+// 正确朝向时涂卡圆印圈/填涂、考号码区、卷头标题文字、页点/卷种点都落在预测位置;
 // 错转 90°/180°/270° 时这些位置大多空白或错位。只做点采样,不重采样整页。
+// 不使用主观题作答框:多页卡第 2+ 页题框与第 1 页不同,而多页归组统一用 book[0] 矫正,
+// 用第 1 页题框给续页定向会把正放续页误翻。
 func orientationScore(sheet *card.Sheet, bin *bitmap, h Homography) float64 {
 	ink := func(x, y, rad int) bool {
 		x0, x1 := max(0, x-rad), min(bin.W-1, x+rad)
@@ -275,34 +279,54 @@ func orientationScore(sheet *card.Sheet, bin *bitmap, h Homography) float64 {
 			bubble(p, row.R)
 		}
 	}
-	// 主观题作答框边线
-	for _, r := range sheet.SubjectiveBoxes {
-		for _, fx := range []float64{0.15, 0.35, 0.5, 0.65, 0.85} {
-			x := r.Min.X + int(fx*float64(r.Dx()))
-			for _, y := range []int{r.Min.Y, r.Max.Y} {
-				cx, cy := h.Apply(float64(x), float64(y))
+	// 卷头标题:文字沿中线上方一带(各页/各卷种共享;纯主观题对称版式也靠它区分正倒)
+	// 标题为空时不采样(空带无墨,正倒都会假命中,反而干扰卷种点等可靠特征的判别)
+	if strings.TrimSpace(sheet.Layout.Title) != "" && sheet.Title != (image.Point{}) {
+		tx := sheet.Title.X
+		step := max(8, int(0.055*float64(sheet.Wpx)))
+		for dx := -int(0.22 * float64(sheet.Wpx)); dx <= int(0.22*float64(sheet.Wpx)); dx += step {
+			// 在预测标题中心左右取 9 个采样点(上下各偏移半字高),有字即命中
+			hit := false
+			for _, dy := range []int{0, -int(0.02 * float64(sheet.Hpx)), int(0.02 * float64(sheet.Hpx))} {
+				cx, cy := h.Apply(float64(tx+dx), float64(sheet.Title.Y+dy))
 				if cx < 0 || cy < 0 || cx >= float64(bin.W) || cy >= float64(bin.H) {
 					continue
 				}
-				probes++
-				if ink(int(math.Round(cx)), int(math.Round(cy)), 3) {
-					hits++
+				if ink(int(math.Round(cx)), int(math.Round(cy)), 4) {
+					hit = true
+					break
 				}
 			}
-		}
-		for _, fy := range []float64{0.2, 0.5, 0.8} {
-			y := r.Min.Y + int(fy*float64(r.Dy()))
-			for _, x := range []int{r.Min.X, r.Max.X} {
-				cx, cy := h.Apply(float64(x), float64(y))
-				if cx < 0 || cy < 0 || cx >= float64(bin.W) || cy >= float64(bin.H) {
-					continue
-				}
-				probes++
-				if ink(int(math.Round(cx)), int(math.Round(cy)), 3) {
-					hits++
-				}
+			probes++
+			if hit {
+				hits++
 			}
 		}
+	}
+	// 页点/卷种点:整组(实心+空心)的图案位置固定,按"实心/空心"与观测一致性加分
+	// (A 卷第 1 点实心、B 卷第 2 点实心;页点第 k 页第 k 点实心),纯主观对称版式据此定向。
+	dotProbe := func(dots []image.Point, solidIdx int, r int) {
+		for i, p := range dots {
+			cx, cy := h.Apply(float64(p.X), float64(p.Y))
+			if cx < 0 || cy < 0 || cx >= float64(bin.W) || cy >= float64(bin.H) {
+				continue
+			}
+			probes++
+			dark := ink(int(math.Round(cx)), int(math.Round(cy)), max(1, int(0.45*float64(r))))
+			if (i == solidIdx) == dark {
+				hits++
+			}
+		}
+	}
+	if len(sheet.VariantDots) == 2 && (sheet.Layout.Variant == "A" || sheet.Layout.Variant == "B") {
+		solid := 0
+		if sheet.Layout.Variant == "B" {
+			solid = 1
+		}
+		dotProbe(sheet.VariantDots, solid, max(2, sheet.PageDotR/2))
+	}
+	if len(sheet.PageDots) > 0 && sheet.PageNo >= 1 && sheet.PageNo <= len(sheet.PageDots) {
+		dotProbe(sheet.PageDots, sheet.PageNo-1, max(2, sheet.PageDotR/2))
 	}
 	// 考号码区(条码/二维码):内部满墨/半满墨
 	if sheet.RegCode != (image.Rectangle{}) {

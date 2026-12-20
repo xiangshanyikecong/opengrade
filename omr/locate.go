@@ -223,13 +223,22 @@ func runGates(blobs []blob, small *bitmap, shape shapeCtx, exp *locatorExpect, h
 			lh[q] = true
 		}
 	}
-	for q := 0; q < 4; q++ {
-		if !lh[q] {
-			continue
+	if exp.calibrated {
+		// 实测校准几何可能使用与标准折算不同的角点标号:整组替换而非逐槽合并,
+		// 避免旧标号下的候选残留在未命中的槽里造成同一角点重复占两个槽。
+		for q := 0; q < 4; q++ {
+			if lh[q] {
+				best[q] = local[q]
+				have[q] = true
+			} else {
+				best[q] = locatorCand{}
+				have[q] = false
+			}
 		}
-		// 实测校准几何比标准折算更可信:允许覆盖标准闸门此前按象限误归属的角
-		// (大角度旋转时同一象限可能落进两个真角标)。标准几何维持"只补缺不覆盖"。
-		if exp.calibrated || !have[q] {
+		return
+	}
+	for q := 0; q < 4; q++ {
+		if !have[q] && lh[q] {
 			best[q] = local[q]
 			have[q] = true
 		}

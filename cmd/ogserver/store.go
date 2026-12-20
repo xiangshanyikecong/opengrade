@@ -180,6 +180,7 @@ func (ex *Exam) AssignedReg(student int) string {
 //   - 写路径分两档:关键操作(建考/删除/补传/发布/改答案等)同步原子落盘;
 //     评分类热路径(SetGrade/SetGradePart 等)只改内存并标记脏,由后台 flusher
 //     去抖合并落盘(缺省 1s)。崩溃丢失窗口 = 一个去抖周期内的评分类改动(可重录)。
+//
 // SQLite 迁移经 2026-10 依赖评审否决:纯 Go 驱动引入数十个间接依赖违反零依赖红线,
 // mattn 需 cgo(Windows 构建不可行),而瓶颈已由去抖落盘 + 摘要索引消解(roadmap M-Store)。
 type Store struct {
@@ -1756,15 +1757,17 @@ func (s *Store) SetMeta(id string, name, examDate, term, examType, examGroup, se
 	if !ok {
 		return fmt.Errorf("考试 %s 不存在", id)
 	}
+	// 先完成全部校验再改内存状态:否则日期/场次非法返回 400 后,缓存里已写入新名称,
+	// 详情与摘要会短暂不一致,且下一次成功保存会把这次被拒绝的名称一并落盘。
+	if examDate != nil && *examDate != "" {
+		if _, err := time.Parse("2006-01-02", *examDate); err != nil {
+			return fmt.Errorf("考试日期须为 YYYY-MM-DD:%q", *examDate)
+		}
+	}
 	if name != nil {
 		ex.Name = strings.TrimSpace(*name)
 	}
 	if examDate != nil {
-		if *examDate != "" {
-			if _, err := time.Parse("2006-01-02", *examDate); err != nil {
-				return fmt.Errorf("考试日期须为 YYYY-MM-DD:%q", *examDate)
-			}
-		}
 		ex.ExamDate = *examDate
 	}
 	if term != nil {
