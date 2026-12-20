@@ -445,7 +445,9 @@ func (l Layout) geometryFor(pageNo, pageCount int, pageSubs []int) (geom, error)
 	var g geom
 	c := locatorInsetMM + locatorSideMM/2
 	g.locators = [4]mmPt{{c, c}, {PageWMM - c, c}, {c, PageHMM - c}, {PageWMM - c, PageHMM - c}}
-	g.title = mmPt{PageWMM / 2, 11}
+	// 标题/页点/卷种点整体落在 y≥10mm:四周保留 10mm 打印安全边距,
+	// 普通打印机(非打印区通常 4~6mm)不会裁到定位块与卷头文字。
+	g.title = mmPt{PageWMM / 2, 13}
 
 	// 页点:右缘 174mm,避开页码文字(右缘 190)与码区框(顶 16.5),
 	// 距最近定位块 >30mm,不会粘连角标连通域。

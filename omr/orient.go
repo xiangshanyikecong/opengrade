@@ -1,0 +1,351 @@
+package omr
+
+// 打印/扫描偏转冗余:
+//   - shapeCtx.solidSquare: 原图尺度的旋转无关实心方块判定(替代只认轴对齐的方角/实心度闸门),
+//     让旋转倾斜扫描的定位角标同样能被连通域闸门与比例校准识别,且不误收实心涂卡圆;
+//   - matchQuadGlobal: 不依赖象限先验的全局四角相似匹配(旋转大到角标跨象限时的兜底);
+//   - orientLocators: 四角方块彼此同构,按版面内容(涂卡圆/作答框边线/码区)给
+//     0/90/180/270° 四种循环排布打分,自动转正扫描倒置或横放的答题卡。
+
+import (
+	"image"
+	"math"
+
+	"github.com/opengrade/opengrade/card"
+)
+
+// shapeCtx 把降采样(裁剪后)坐标上的连通域映射回原图尺度做形状复核。
+// 降采样后小实心圆的半径量化误差可达 ±10%(圆/方径向比失真),原图尺度下
+// 正方形(理论 √2≈1.414)与实心圆(≈1.0)才分得开。
+type shapeCtx struct {
+	orig       *bitmap
+	ds, ox, oy int
+}
+
+// solidSquare 旋转无关的"实心方块"判定(bl 位于降采样裁剪图坐标系):
+//   - 中心必为墨,包围盒填充率不低于旋转方块理论下界(45°≈0.5,留噪声余量 0.42);
+//   - 自质心向 24 个方向实测原图尺度连续墨迹边界半径,最大/最小比须落在 [1.22, 1.80]:
+//     正方形任意旋转后理论 √2≈1.414(边缘抗锯齿/啃角后略有浮动),
+//     实心圆(涂卡圆)≈1.0~1.1,长条/文字/空心环中心无墨或比值不符。
+func (sc shapeCtx) solidSquare(bl blob) bool {
+	w, h := bl.w(), bl.h()
+	if w < 4 || h < 4 {
+		return false
+	}
+	if float64(bl.area)/float64(w*h) < 0.42 {
+		return false
+	}
+	if sc.orig == nil || sc.ds < 1 {
+		return false
+	}
+	b := sc.orig
+	cx := (bl.cx()+float64(sc.ox))*float64(sc.ds) + float64(sc.ds)/2
+	cy := (bl.cy()+float64(sc.oy))*float64(sc.ds) + float64(sc.ds)/2
+	ix, iy := int(math.Round(cx)), int(math.Round(cy))
+	if ix < 1 || iy < 1 || ix >= b.W-1 || iy >= b.H-1 || b.D[iy*b.W+ix] != 1 {
+		return false
+	}
+	// 在原图尺度用"过中心横/竖墨迹范围"校正中心(中心对称形状弦中点归中,迭代 2 轮):
+	// 降采样质心映射到原图有 ≤ds/2 偏差,半径 ~15px 的小圆上就能造成 10% 级半径比失真。
+	maxWalk := int(0.75*math.Hypot(float64(w), float64(h))*float64(sc.ds)) + 3
+	walk := func(x0, y0, dx, dy int) int {
+		n := 0
+		x, y := x0, y0
+		for n < maxWalk {
+			x += dx
+			y += dy
+			if x < 0 || y < 0 || x >= b.W || y >= b.H || b.D[y*b.W+x] == 0 {
+				break
+			}
+			n++
+		}
+		return n
+	}
+	fcx, fcy := float64(ix), float64(iy)
+	for pass := 0; pass < 2; pass++ {
+		ix, iy = int(math.Round(fcx)), int(math.Round(fcy))
+		if ix < 1 || iy < 1 || ix >= b.W-1 || iy >= b.H-1 || b.D[iy*b.W+ix] != 1 {
+			break
+		}
+		l, r := walk(ix, iy, -1, 0), walk(ix, iy, 1, 0)
+		u, dn := walk(ix, iy, 0, -1), walk(ix, iy, 0, 1)
+		fcx = float64(ix) + float64(r-l)/2
+		fcy = float64(iy) + float64(dn-u)/2
+	}
+	cx, cy = fcx, fcy
+	const rays = 24
+	minR, maxR := math.MaxFloat64, 0.0
+	limit := (0.5*math.Hypot(float64(w), float64(h)) + 4) * float64(sc.ds)
+	for i := 0; i < rays; i++ {
+		ang := 2 * math.Pi * float64(i) / rays
+		dx, dy := math.Cos(ang), math.Sin(ang)
+		lastInk := 0.0
+		whiteRun := 0
+		for r := 1.0; ; r += 1.0 {
+			if r > limit {
+				return false // 边界失控:不是孤立实心块
+			}
+			x := int(math.Round(cx + dx*r))
+			y := int(math.Round(cy + dy*r))
+			if x < 0 || y < 0 || x >= b.W || y >= b.H {
+				break
+			}
+			if b.D[y*b.W+x] == 1 {
+				whiteRun = 0
+				lastInk = r
+			} else {
+				whiteRun++
+				if whiteRun >= 3 { // 连续 3px 白隙才算越出边界(容忍边缘噪点)
+					break
+				}
+			}
+		}
+		if lastInk < 1.0 {
+			return false
+		}
+		if lastInk < minR {
+			minR = lastInk
+		}
+		if lastInk > maxR {
+			maxR = lastInk
+		}
+	}
+	if minR <= 0 {
+		return false
+	}
+	ratio := maxR / minR
+	return ratio >= 1.22 && ratio <= 1.80
+}
+
+// matchQuadGlobal 全局四角标几何匹配(旋转到角标跨象限 / 朝向不明的兜底):
+// 在全部"实心方块"候选里找与版面四角 Locator 矩形相似的 4 点组(允许 3 点 + 预测补足),
+// 不依赖象限先验。找到后写回 have/best(位置为裁剪后原图尺度网格,同 runGates 约定);
+// 朝向歧义留给返回前的 orientLocators 按版面内容判分解决。
+func matchQuadGlobal(blobs []blob, small *bitmap, sheet *card.Sheet, ds int, shape shapeCtx, have *[4]bool, best *[4]locatorCand, banned [][2]float64) bool {
+	lo := 0.008 * float64(min(small.W, small.H))
+	hi := 0.12 * float64(min(small.W, small.H))
+	var cands []blob
+	for _, bl := range blobs {
+		w, h := bl.w(), bl.h()
+		if float64(w) < lo || float64(w) > hi || float64(h) < lo || float64(h) > hi {
+			continue
+		}
+		asp := float64(w) / float64(h)
+		if asp < 0.60 || asp > 1.67 {
+			continue
+		}
+		if !((float64(bl.area)/float64(w*h) >= 0.80 && squareCorners(small, bl)) || shape.solidSquare(bl)) {
+			continue
+		}
+		if isBanned(banned, int(bl.cx()), int(bl.cy()), float64(w+h)/2) {
+			continue
+		}
+		cands = append(cands, bl)
+	}
+	if len(cands) < 3 {
+		return false
+	}
+	type pt struct{ x, y float64 }
+	var S [4]pt
+	for q := 0; q < 4; q++ {
+		S[q] = pt{float64(sheet.Locators[q].X), float64(sheet.Locators[q].Y)}
+	}
+	tol := 0.04 * float64(small.W) // 相似变换不含透视,留 2.5% 级透视/噪声余量
+	bestMatched, bestRes := 0, math.MaxFloat64
+	var bestPts [4]pt
+	found := false
+	for _, c := range cands {
+		for _, d := range cands {
+			if d == c {
+				continue
+			}
+			vix, viy := d.cx()-c.cx(), d.cy()-c.cy()
+			if math.Hypot(vix, viy) < 1 {
+				continue
+			}
+			for q := 0; q < 4; q++ {
+				for i := 0; i < 4; i++ {
+					if i == q {
+						continue
+					}
+					vsx, vsy := S[i].x-S[q].x, S[i].y-S[q].y
+					den := vsx*vsx + vsy*vsy
+					a := (vix*vsx + viy*vsy) / den  // k·cosθ(小图像素 / 300DPI 版面像素)
+					bb := (viy*vsx - vix*vsy) / den // k·sinθ
+					k := math.Hypot(a, bb)
+					if k < 0.08 || k > 1.6 {
+						continue
+					}
+					var pts [4]pt
+					for j := 0; j < 4; j++ {
+						dx, dy := S[j].x-S[q].x, S[j].y-S[q].y
+						pts[j] = pt{c.cx() + a*dx - bb*dy, c.cy() + bb*dx + a*dy}
+					}
+					matched, res := 0, 0.0
+					for j := 0; j < 4; j++ {
+						md := tol
+						for _, o := range cands {
+							if dd := math.Hypot(o.cx()-pts[j].x, o.cy()-pts[j].y); dd < md {
+								md = dd
+							}
+						}
+						if md < tol {
+							matched++
+							res += md
+						}
+					}
+					if matched < 3 {
+						continue
+					}
+					if matched > bestMatched || (matched == bestMatched && res < bestRes) {
+						bestMatched, bestRes, bestPts, found = matched, res, pts, true
+					}
+				}
+			}
+		}
+	}
+	if !found || bestMatched < 4 {
+		// 只接受 4 角全部实测命中的完整几何:仅 3 角时"相似预测当实测"会被透视残差拉偏,
+		// 缺角仍交给既有模板/吸附/三仿射推算(它们按已有角标拟合更准)。
+		return false
+	}
+	for q := 0; q < 4; q++ {
+		best[q] = locatorCand{
+			pt:  image.Point{X: int(math.Round(bestPts[q].x)) * ds, Y: int(math.Round(bestPts[q].y)) * ds},
+			val: -1,
+		}
+		have[q] = true
+	}
+	return true
+}
+
+// orientationScore 按版面内容给"版面→原图"单应打分(0~1):
+// 正确朝向时涂卡圆印圈/填涂、主观题作答框边线、码区图形都落在预测位置;
+// 错转 90°/180°/270° 时这些位置大多空白或错位。只做点采样,不重采样整页。
+func orientationScore(sheet *card.Sheet, bin *bitmap, h Homography) float64 {
+	ink := func(x, y, rad int) bool {
+		x0, x1 := max(0, x-rad), min(bin.W-1, x+rad)
+		y0, y1 := max(0, y-rad), min(bin.H-1, y+rad)
+		for yy := y0; yy <= y1; yy++ {
+			for xx := x0; xx <= x1; xx++ {
+				if bin.D[yy*bin.W+xx] == 1 {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	probes, hits := 0, 0
+	bubble := func(p image.Point, r int) {
+		cx, cy := h.Apply(float64(p.X), float64(p.Y))
+		if cx < -80 || cy < -80 || cx > float64(bin.W)+80 || cy > float64(bin.H)+80 {
+			return
+		}
+		probes++
+		ix, iy := int(math.Round(cx)), int(math.Round(cy))
+		rad := max(2, int(0.30*float64(r))) // 单应/定位误差容忍
+		if ink(ix, iy, rad) {
+			hits++
+			return
+		}
+		// 空心泡:在理论半径 r 的四个映射方向上找印刷圆环
+		rx, ry := h.Apply(float64(p.X+r), float64(p.Y))
+		dx, dy := rx-cx, ry-cy
+		for _, v := range [4][2]float64{{dx, dy}, {-dy, dx}, {-dx, -dy}, {dy, -dx}} {
+			if ink(int(math.Round(cx+v[0])), int(math.Round(cy+v[1])), 2) {
+				hits++
+				return
+			}
+		}
+	}
+	for _, row := range sheet.Choice {
+		for _, p := range row {
+			bubble(p, sheet.ChoiceR)
+		}
+	}
+	if sheet.Layout.RegHasFill() {
+		for _, col := range sheet.Reg {
+			for _, p := range col {
+				bubble(p, sheet.RegR)
+			}
+		}
+	}
+	for _, row := range sheet.Electives {
+		for _, p := range row.Points {
+			bubble(p, row.R)
+		}
+	}
+	// 主观题作答框边线
+	for _, r := range sheet.SubjectiveBoxes {
+		for _, fx := range []float64{0.15, 0.35, 0.5, 0.65, 0.85} {
+			x := r.Min.X + int(fx*float64(r.Dx()))
+			for _, y := range []int{r.Min.Y, r.Max.Y} {
+				cx, cy := h.Apply(float64(x), float64(y))
+				if cx < 0 || cy < 0 || cx >= float64(bin.W) || cy >= float64(bin.H) {
+					continue
+				}
+				probes++
+				if ink(int(math.Round(cx)), int(math.Round(cy)), 3) {
+					hits++
+				}
+			}
+		}
+		for _, fy := range []float64{0.2, 0.5, 0.8} {
+			y := r.Min.Y + int(fy*float64(r.Dy()))
+			for _, x := range []int{r.Min.X, r.Max.X} {
+				cx, cy := h.Apply(float64(x), float64(y))
+				if cx < 0 || cy < 0 || cx >= float64(bin.W) || cy >= float64(bin.H) {
+					continue
+				}
+				probes++
+				if ink(int(math.Round(cx)), int(math.Round(cy)), 3) {
+					hits++
+				}
+			}
+		}
+	}
+	// 考号码区(条码/二维码):内部满墨/半满墨
+	if sheet.RegCode != (image.Rectangle{}) {
+		for gy := 1; gy <= 3; gy++ {
+			for gx := 1; gx <= 3; gx++ {
+				x := sheet.RegCode.Min.X + gx*sheet.RegCode.Dx()/4
+				y := sheet.RegCode.Min.Y + gy*sheet.RegCode.Dy()/4
+				cx, cy := h.Apply(float64(x), float64(y))
+				if cx < 0 || cy < 0 || cx >= float64(bin.W) || cy >= float64(bin.H) {
+					continue
+				}
+				probes++
+				if ink(int(math.Round(cx)), int(math.Round(cy)), 2) {
+					hits++
+				}
+			}
+		}
+	}
+	if probes == 0 {
+		return 0
+	}
+	return float64(hits) / float64(probes)
+}
+
+// orientLocators 在 4 种循环排布(0/90/180/270°)里按版面内容打分选出正确朝向。
+// pts 按 sheet 角标顺序 TL,TR,BL,BR(原图坐标);找不出更好朝向时原样返回。
+func orientLocators(sheet *card.Sheet, bin *bitmap, pts [4]image.Point) [4]image.Point {
+	// 物理顺时针环:TL,TR,BR,BL
+	ring := [4]image.Point{pts[0], pts[1], pts[3], pts[2]}
+	bestScore := -1.0
+	var best [4]image.Point
+	for c := 0; c < 4; c++ {
+		perm := [4]image.Point{ring[c], ring[(c+1)%4], ring[(c+3)%4], ring[(c+2)%4]}
+		h, err := FitHomography(sheet.Locators[:], perm[:])
+		if err != nil {
+			continue
+		}
+		if sc := orientationScore(sheet, bin, h); sc > bestScore {
+			bestScore, best = sc, perm
+		}
+	}
+	if bestScore < 0 {
+		return pts
+	}
+	return best
+}

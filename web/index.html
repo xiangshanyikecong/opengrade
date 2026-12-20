@@ -30,6 +30,8 @@
   label { font-size:13px; color:#4b5563; display:grid; gap:4px; }
   input, select, textarea { padding:8px 10px; border:1px solid var(--line); border-radius:6px; font-size:14px; font-family:inherit; }
   button.primary { padding:10px 14px; border:0; border-radius:8px; background:var(--brand); color:#fff; font-size:14px; cursor:pointer; }
+  .go-create { display:inline-flex; align-items:center; gap:6px; padding:10px 16px; border-radius:8px; background:var(--brand); color:#fff; font-size:14px; font-weight:600; text-decoration:none; }
+  .go-create:hover { background:var(--brand-deep); }
   button.secondary { padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:#eef2f6; color:var(--ink); font-size:13px; cursor:pointer; }
   .spec { display:grid; grid-template-columns:26px 1fr 0.8fr 0.8fr auto auto auto; gap:5px; align-items:center; margin-bottom:5px; }
   .spec input, .spec select { padding:6px; }
@@ -52,6 +54,9 @@
 /* 折叠面板:hidden 属性 + 展开态网格布局(内联 display:grid 会覆盖 hidden 的 UA 样式,
    导致切换按钮失效 —— 评审 index.html:121) */
 #importPanel:not([hidden]), #abHelper:not([hidden]), #paperScan:not([hidden]) { display: grid; gap: 8px; }
+  .qtbar { border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:#fafbfc; display:grid; gap:8px; }
+  .qtrow { display:flex; gap:8px 14px; flex-wrap:wrap; align-items:center; font-size:13px; }
+  .qtrow input { width:56px; padding:5px 6px; }
 </style>
 </head>
 <body>
@@ -75,7 +80,7 @@
   </div>
   <section class="panel controls">
     <label>卷头标题(中文经 SVG 打印;位图预览中非 ASCII 以 ? 显示)
-      <input id="title" value="高一(3)班 月考答题卡">
+      <input id="title" value="答题卡" placeholder="如:高一(3)班 数学月考答题卡">
     </label>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px">
       <label>考号位数 <input id="reg" type="number" value="8" min="0" max="12"></label>
@@ -97,11 +102,22 @@
         <option value="B">B 卷</option>
       </select>
     </label>
-    <div class="group-title">客观题(一题一行:可单独删除 / 上下移动 / 改分值;批量插入一次加一段)</div>
+    <div class="qtbar">
+      <div class="group-title">快速生成题量(按题型数量/分值一键重建题目列表,再逐题微调)</div>
+      <div class="qtrow">
+        <span>单选 <input id="qtCN" type="number" value="20" min="0" max="60"> 题 × <input id="qtCS" type="number" value="2" step="0.5" min="0"> 分 / <input id="qtCO" type="number" value="4" min="2" max="6" title="选项数"> 选项</span>
+        <span>多选 <input id="qtMN" type="number" value="5" min="0" max="40"> 题 × <input id="qtMS" type="number" value="2" step="0.5" min="0"> 分 / <input id="qtMO" type="number" value="4" min="2" max="6" title="选项数"> 选项</span>
+        <span>判断 <input id="qtJN" type="number" value="5" min="0" max="40"> 题 × <input id="qtJS" type="number" value="2" step="0.5" min="0"> 分</span>
+        <span>填空 <input id="qtFN" type="number" value="1" min="0" max="20"> 题 × <input id="qtFS" type="number" value="5" step="0.5" min="0"> 分 · 高 <input id="qtFH" type="number" value="16" min="4" max="120"> mm</span>
+        <span>解答 <input id="qtSN" type="number" value="1" min="0" max="20"> 题 × <input id="qtSS" type="number" value="10" step="0.5" min="0"> 分 · 高 <input id="qtSH" type="number" value="42" min="4" max="120"> mm</span>
+        <button class="primary" onclick="applyQuickTemplate()">一键重建题目</button>
+      </div>
+      <span class="hint">会按上面的数量/分值重建题目列表(当前已编辑的题目会被替换)。答题卡四周预留 10mm 安全边距:打印请选 A4 纵向、缩放 100%(实际大小);扫描轻微倾斜或倒置会自动矫正。</span>
+    </div>
+    <div class="group-title">客观题(一题一行:可单独删除 / 上下移动 / 改分值)</div>
     <div id="objSpecs"></div>
     <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button class="secondary" onclick="addObj()">+ 加 1 道客观题</button>
-      <button class="secondary" onclick="batchObj()">⇩ 批量插入客观题…</button>
       <span class="hint">批量设分:</span>
       <input id="objScoreAll" type="number" step="0.5" min="0" value="2" style="width:60px">
       <button class="secondary" onclick="setAllObjScore()">全部应用</button>
@@ -131,7 +147,7 @@
     </div>
     <button class="secondary" onclick="toggleABHelper()">⇩ AB 卷助手(生成 B 卷版式)</button>
     <div id="abHelper" hidden style="border:1px solid var(--line);border-radius:8px;padding:10px">
-      <p class="hint">由当前客观题一键派生 B 卷版式(主观题区不变):<b>打乱</b>=随机错位排列(题序必与 A 不同,与建考自动生成同口径)、<b>倒序</b>=题号倒排。B 卷参考答案在建考时自动与 A 卷同步,无需另填。生成后到「教师工作台 → 新建考试 → AB 卷(高级)」一键载入。</p>
+      <p class="hint">由当前客观题一键派生 B 卷版式(主观题区不变):<b>打乱</b>=随机错位排列(题序必与 A 不同,与建考自动生成同口径)、<b>倒序</b>=题号倒排。B 卷参考答案在建考时自动与 A 卷同步,无需另填。生成后到「教师工作台 → 新建考试 → 高级设置 → AB 卷」一键载入。</p>
       <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
         <button class="primary" onclick="makeBV('shuffle')">🎲 生成打乱 B 卷</button>
         <button class="secondary" onclick="makeBV('reverse')">⇅ 生成倒序 B 卷</button>
@@ -153,6 +169,7 @@
       <div id="paperResult" style="display:grid;gap:8px"></div>
     </div>
   <button class="primary" id="gen">生成 / 刷新预览</button>
+  <button class="secondary" id="printCard" disabled onclick="printCard()">🖨 打印答题卡(A4 100%)</button>
   <button class="secondary" id="download" disabled>下载 SVG(可打印)</button>
   <button class="secondary" id="downloadImpose" disabled title="A3 横放一张印两份空白卡 + 中缝裁切线;建考时选「拼版两拼」后整批按 A3 出">下载 A3 两拼母版</button>
   <div class="err" id="designMsg"></div>
@@ -162,6 +179,7 @@
     <div style="display:flex; gap:8px" class="no-print">
       <button class="secondary" onclick="setDesignMode('edit')">✏️ 返回编辑</button>
       <span style="flex:1"></span>
+      <button class="secondary" id="printCard2" onclick="printCard()" disabled>🖨 打印答题卡</button>
       <button class="secondary" id="download2" onclick="document.getElementById('download').click()" disabled>下载 SVG(可打印)</button>
     </div>
     <section class="panel preview" id="preview">点击"生成"预览</section>
@@ -171,31 +189,13 @@
 <main id="tab-exam" hidden>
   <section class="panel controls">
     <div class="group-title">创建考试</div>
-    <label>版式 JSON(设计器生成的可整段粘贴过来)
-      <textarea id="examLayout" rows="8" placeholder='{"version":2, ...}'></textarea>
-    </label>
-    <label>客观题参考答案(可留空后补;JSON 数组如 ["A","T","AC",...];判断题用 T/F,多选题如 "AC";空位填 "" 表示该题不判分)
-      <textarea id="examKey" rows="3" placeholder='["A","B","T",...] 或留空(考试详情可后补)'></textarea>
-    </label>
-    <button class="secondary" onclick="bankKey()">⇩ 从题库带出客观题答案</button>
-    <span class="hint">按版式题序生成;未从题库插入的题为 ?,请手工补齐后使用(会覆盖上面文本框)</span>
-    <label>学科(教师按学科过滤考试,如 数学/语文/英语)
-      <input id="examSubject" placeholder="数学">
-    </label>
-    <label>学生名册(可选,JSON 数组或 CSV"考号,姓名,班级";用于异常卷考号推荐指派)
-      <textarea id="examRoster" rows="3" placeholder='[{"reg":"20250001","name":"李雷","class":"三年二班"}] 或 20250001,李雷,三年二班'></textarea>
-    </label>
-    <label>二值化方式
-      <select id="threshold"><option value="otsu">全局 Otsu(常规扫描)</option><option value="adaptive">局部自适应(阴影/翻拍)</option></select>
-    </label>
-    <label>整卷扫描件(可选;现在不传=先建档,考后到教师工作台「考试详情 → 扫描上传」续传;支持 PNG/JPG/多页 PDF)
-      <input id="examImages" type="file" accept="image/png,image/jpeg,application/pdf" multiple>
-    </label>
-    <button class="primary" id="createExam">创建考试并切片</button>
-    <p class="hint">也可在<a href="/teacher.html" target="_blank">教师工作台 → 新建考试</a>创建(版式已自动同步)。</p>
-    <div class="err" id="examMsg"></div>
+    <p class="hint" style="font-size:13px;line-height:1.7">建考已整合到教师工作台「新建考试」:三步向导(确认答题卡 → 填写信息 → 参考答案),可点选班级、查看答题卡预览、粘贴整串答案自动拆格;AB 卷、拼版、扫描件上传等都在「高级设置」里。设计器生成的版式会自动同步带出。</p>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <a class="go-create" href="/teacher.html#create" target="_blank">去教师工作台新建考试 →</a>
+      <span class="hint">新标签页打开,当前设计稿不丢;版式已记在本机并自动带出。</span>
+    </div>
   </section>
-  <section class="panel" style="flex:1">
+  <section class="panel" style="flex:1;margin-top:14px">
     <div class="group-title">已创建的考试(数据在本机 data/ 目录)</div>
     <table id="examList"><tr><th>考试</th><th>时间</th><th>卷数</th><th>题型</th><th></th></tr></table>
   </section>
@@ -240,13 +240,29 @@ function syncObjRow(div) {
   div.querySelector(".o").style.visibility = div.querySelector(".k").value === "judge" ? "hidden" : "visible";
   div.querySelector(".k").onchange = e => syncObjRow(e.target.closest(".spec"));
 }
-function batchObj() {
-  const n = parseInt(prompt("批量插入几道客观题?(插入到列表末尾)", "20"), 10);
-  if (!n || n < 1) return;
-  const kind = (prompt("题型:choice(单选)/ judge(判断)/ multiple(多选)", "choice") || "choice").trim();
-  const options = parseInt(prompt("每题选项数(判断题忽略)", "4"), 10) || 4;
-  const score = parseFloat(prompt("每题分值", "2")) || 2;
-  for (let i = 0; i < n; i++) addObj(kind, options, score);
+// 按题量/分值一键重建题目列表:免去在几十行里逐条增删(当前题目会被整体替换)
+function applyQuickTemplate() {
+  const num = (id, def) => { const v = parseInt($(id).value, 10); return isNaN(v) || v < 0 ? def : v; };
+  const fnum = (id, def) => { const v = parseFloat($(id).value); return isNaN(v) || v < 0 ? def : v; };
+  const cN = Math.min(60, num("qtCN", 20)), cS = fnum("qtCS", 2), cO = Math.min(6, Math.max(2, num("qtCO", 4)));
+  const mN = Math.min(40, num("qtMN", 5)), mS = fnum("qtMS", 2), mO = Math.min(6, Math.max(2, num("qtMO", 4)));
+  const jN = Math.min(40, num("qtJN", 5)), jS = fnum("qtJS", 2);
+  const fN = Math.min(20, num("qtFN", 1)), fS = fnum("qtFS", 5), fH = Math.min(120, Math.max(4, num("qtFH", 16)));
+  const sN = Math.min(20, num("qtSN", 1)), sS = fnum("qtSS", 10), sH = Math.min(120, Math.max(4, num("qtSH", 42)));
+  const total = cN + mN + jN + fN + sN;
+  if (!total) { $("designMsg").className = "err"; $("designMsg").textContent = "题量全为 0:至少需要一道题才能出卡。"; return; }
+  $("objSpecs").innerHTML = ""; $("subSpecs").innerHTML = "";
+  for (let i = 0; i < cN; i++) addObj("choice", cO, cS);
+  for (let i = 0; i < mN; i++) addObj("multiple", mO, mS);
+  for (let i = 0; i < jN; i++) addObj("judge", 2, jS);
+  for (let i = 0; i < fN; i++) addSub("fillblank", "", fS, fH);
+  for (let i = 0; i < sN; i++) addSub("subjective", "", sS, sH);
+  refreshQnos(); updateTotal();
+  $("designMsg").className = "ok";
+  $("designMsg").textContent = `已重建题量:客观 ${cN + mN + jN} 题 + 主观 ${fN + sN} 题。可逐题微调分值/知识点,再点「生成 / 刷新预览」出卡。`;
+  scheduleDraft();
+  // 生成/预览按钮在表单底部,题量大时自动滚到操作区提示下一步
+  $("gen").scrollIntoView({ behavior: "smooth", block: "center" });
 }
 function moveSpec(btn, dir) {
   const row = btn.closest(".spec"), parent = row.parentNode;
@@ -364,7 +380,7 @@ function insertBank() {
     }
     n++;
   }
-  $("pickMsg").textContent = `已插入 ${n} 题。客观题答案在「建考与阅卷」页用「从题库带出客观题答案」一键生成。`;
+  $("pickMsg").textContent = `已插入 ${n} 题。建考时到教师工作台「新建考试」点「从题库带出」即可自动填答案。`;
 }
 
 // —— 导入版式 JSON:反向回灌表单行(任何来源的版式都能回设计器继续编辑)——
@@ -407,6 +423,7 @@ function applyLayoutToForm(l) {
   if (l.columns !== undefined && l.columns !== null && l.columns !== "") $("columns").value = l.columns;
   $("variant").value = l.variant || "";
   refreshQnos(); updateTotal();
+  scheduleDraft();
 }
 
 // —— AB 卷助手:由当前客观题派生 B 卷版式(与建考服务端 abAuto 同口径:客观题错位排列,主观题不变)——
@@ -442,7 +459,7 @@ function makeBV(mode) {
   const order = perm0.map(v => v + 1); // 题序对照:B 卡面第 i 题 → 规范题号
   localStorage.setItem("og.lastLayoutAB", JSON.stringify({ a, b, order }));
   out.innerHTML = `✓ 已生成 B 卷并写入本机(题序对照 <b style="font-family:monospace">${order.join(",")}</b>)。` +
-    `到「教师工作台 → 新建考试 → AB 卷(高级)」点「⇩ 载入设计器 B 卷版式」即可零手填建考;` +
+    `到「教师工作台 → 新建考试 → 高级设置 → AB 卷」点「⇩ 载入设计器 B 卷版式」即可零手填建考;` +
     `<a href="#" onclick="copyBJSON();return false">复制 B 卷版式 JSON</a>。`;
 }
 async function copyBJSON() {
@@ -600,33 +617,6 @@ function applyPaperDraft() {
   }
 }
 
-// 按当前版式客观题题序从题库带出参考答案(dataset.answer 随题库插入记录;缺答案的题为 ?)
-function bankKey() {
-  const key = [];
-  [...$("objSpecs").children].forEach(d => { // 逐题模式:一题一行
-    key.push(d.dataset.answer || "?");
-  });
-  $("examKey").value = JSON.stringify(key);
-  $("examMsg").className = "ok";
-  $("examMsg").textContent = `已按题库带出 ${key.length} 道客观题答案(?处请手工补齐)。`;
-  stashLastKey();
-}
-// 答案随版式同步到教师工作台(og.lastKey):工作台「载入最近版式」时一并带出,建考零手填。
-// 存储带版式指纹与题数:工作台载入时校验,版式变更后不再把旧答案按下标套进新题序
-// (否则全班按错答案判分)。
-function stashLastKey() {
-  const raw = $("examKey").value.trim();
-  if (!raw) return;
-  try {
-    const arr = JSON.parse(raw);
-    const layout = $("examLayout").value.trim();
-    if (Array.isArray(arr) && arr.every(v => typeof v === "string")) {
-      const payload = { sig: layout ? OG.strHash(layout) : "", n: arr.length, arr: arr.map(v => v.toUpperCase()) };
-      localStorage.setItem("og.lastKey", JSON.stringify(payload));
-    }
-  } catch (_) { /* 手填中的半成品不阻断 */ }
-}
-
 let currentSVG = null;
 function setDesignMode(mode) {
   const main = document.getElementById("tab-design");
@@ -648,14 +638,16 @@ async function gen() {
     : "";
   $("download").disabled = false;
   $("download2").disabled = false;
+  $("printCard").disabled = false;
+  $("printCard2").disabled = false;
   $("downloadImpose").disabled = pageCount > 1; // 拼版仅单页版式(服务端同口径)
-  $("examLayout").value = JSON.stringify(buildLayout());
-  localStorage.setItem("og.lastLayout", $("examLayout").value); // 供教师工作台「新建考试」一键载入
+  localStorage.setItem("og.lastLayout", JSON.stringify(buildLayout())); // 供教师工作台「新建考试」一键载入
+  saveDesignDraft();
   setDesignMode("preview"); // 生成成功自动切到预览
   $("designMsg").className = "ok";
   $("designMsg").textContent = pageCount > 1
-    ? `已生成。内容超出单页,已自动分 ${pageCount} 页(A4):第 2 页起重印考号与条码,扫描时每名学生连续 ${pageCount} 页上传即可。版式 JSON 已同步到「建考与阅卷」页。`
-    : "已生成。版式 JSON 已同步到「建考与阅卷」页。";
+    ? `已生成。内容超出单页,已自动分 ${pageCount} 页(A4):第 2 页起重印考号与条码,扫描时每名学生连续 ${pageCount} 页上传即可。版式已同步到教师工作台「新建考试」。`
+    : "已生成。版式已同步到教师工作台「新建考试」,去建考一键带出。";
 }
 async function gotoPage(k) { pageNow = k; await gen(); }
 $("gen").onclick = () => { pageNow = 1; return gen(); };
@@ -665,6 +657,74 @@ $("download").onclick = () => {
   a.href = URL.createObjectURL(blob); a.download = "opengrade-sheet.svg"; a.click();
   URL.revokeObjectURL(a.href);
 };
+
+// 打印:新窗口写入按 mm 精确排版的 A4 页面(@page margin:0),自动唤起打印对话框;
+// 提示缩放 100% / 关闭页眉页脚。卡面四周预留 10mm 安全边距,普通打印机不会裁到定位块。
+async function printCard() {
+  const layout = buildLayout();
+  const total = Math.max(1, pageCount);
+  const w = window.open("", "_blank");
+  if (!w) { alert("浏览器拦截了新窗口:请允许本页弹出窗口后重试,或改用「下载 SVG」打印。"); return; }
+  try {
+    let sheets = "";
+    for (let p = 1; p <= total; p++) {
+      const res = await fetch(`/api/v1/cards?page=${p}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ layout }) });
+      if (!res.ok) {
+        let msg = "HTTP " + res.status;
+        try { msg = (await res.json()).error || msg; } catch (_) { /* 非 JSON 响应 */ }
+        throw new Error(msg);
+      }
+      const svg = (await res.text()).replace(/^<\?xml[^>]*\?>\s*/, "");
+      sheets += `<div class="sheet">${svg}</div>`;
+    }
+    const title = String(layout.title || "答题卡").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    w.document.open();
+    w.document.write(`<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"><title>${title} · 打印</title><style>
+      @page { size: A4 portrait; margin: 0; }
+      html, body { margin:0; padding:0; background:#fff; }
+      .sheet { width:210mm; height:297mm; overflow:hidden; break-after:page; page-break-after:always; }
+      .sheet:last-child { break-after:auto; page-break-after:auto; }
+      .sheet svg { width:210mm; height:297mm; display:block; }
+      .tip { font:13px/1.7 "Microsoft YaHei",sans-serif; color:#334155; padding:12px 20px; background:#f1f5f9; }
+      .tip b { color:#0f172a; }
+      .tip button { margin-left:12px; padding:5px 14px; border:0; border-radius:6px; background:#00b389; color:#fff; cursor:pointer; }
+      @media print { .tip { display:none; } }
+    </style></head><body>
+      <div class="tip"><b>打印设置(推荐):</b>纸张 A4 纵向 · 缩放 <b>100%(实际大小)</b> · 关闭「页眉和页脚」· 边距选「无」或默认均可(答题卡四周已预留 10mm 安全边距,普通打印机不会被裁切)。扫描时轻微倾斜、倒置或横放都会自动矫正。
+        <button onclick="window.print()">打 印</button></div>
+      ${sheets}
+      <script>window.addEventListener("load", () => setTimeout(() => window.print(), 250));<\/script>
+    </body></html>`);
+    w.document.close();
+    w.focus();
+  } catch (e) {
+    try { w.close(); } catch (_) { /* 窗口已关 */ }
+    $("designMsg").className = "err";
+    $("designMsg").textContent = "打印页生成失败:" + e.message;
+  }
+}
+
+// —— 设计草稿自动保存/恢复:刷新或误关页面不丢题量/分值/题干 ——
+let draftTimer = null;
+function saveDesignDraft() {
+  try { localStorage.setItem("og.designDraft", JSON.stringify(buildLayout())); } catch (_) { /* 存不下不阻断 */ }
+}
+function scheduleDraft() { clearTimeout(draftTimer); draftTimer = setTimeout(saveDesignDraft, 300); }
+function restoreDesignDraft() {
+  let raw = null;
+  try { raw = localStorage.getItem("og.designDraft"); } catch (_) { /* 忽略 */ }
+  if (!raw) return;
+  try {
+    const d = JSON.parse(raw);
+    if (!d || typeof d !== "object" || (!d.questions && !d.subjectives)) return;
+    applyLayoutToForm(d);
+    $("designMsg").className = "ok";
+    $("designMsg").textContent = "已恢复上次编辑的答题卡草稿(生成后会自动同步到教师工作台「新建考试」)。";
+  } catch (_) { /* 坏草稿忽略 */ }
+}
+document.getElementById("tab-design").addEventListener("input", scheduleDraft);
+document.getElementById("tab-design").addEventListener("change", scheduleDraft);
+restoreDesignDraft();
 // A3 两拼母版:同一空白卡印左右两份 + 裁切线(个性化按名册出卡走考试详情「打印 A/B 卷」)
 $("downloadImpose").onclick = async () => {
   $("designMsg").textContent = "";
@@ -676,37 +736,7 @@ $("downloadImpose").onclick = async () => {
   URL.revokeObjectURL(a.href);
 };
 
-// —— 建考与阅卷 ——
-$("createExam").onclick = async () => {
-  $("examMsg").className = "err"; $("examMsg").textContent = "";
-  try {
-    const layout = JSON.parse($("examLayout").value);
-    // 与工作台「新建考试」同口径:答案与扫描件都可后补(创建即建档),
-    // 扫描件支持 PNG/JPG/PDF,考后到教师工作台「考试详情」批量上传。
-    let key = [];
-    const keyRaw = $("examKey").value.trim();
-    if (keyRaw) {
-      try { key = JSON.parse(keyRaw); } catch (_) { throw new Error("参考答案不是合法 JSON 数组(可留空后补,如 [\"A\",\"B\",\"T\"]"); }
-    } else {
-      key = new Array((layout.questions || []).length).fill("");
-    }
-    const files = $("examImages").files;
-    const fd = new FormData();
-    fd.append("layout", JSON.stringify(layout));
-    fd.append("key", JSON.stringify(key));
-    fd.append("threshold", $("threshold").value);
-    const rosterText = $("examRoster").value.trim();
-    if (rosterText) fd.append("roster", rosterText);
-    if ($("examSubject").value.trim()) fd.append("subject", $("examSubject").value.trim());
-    for (const f of files) fd.append("images", f);
-    const r = await fetch("/api/v1/exams", { method: "POST", body: fd });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
-    $("examMsg").className = "ok";
-    $("examMsg").textContent = `考试 ${j.id} 已创建(${j.stageLabel}):${j.students} 卷,客观 ${j.objectiveCount} 题,主观 ${j.subjectiveCount} 题。后续到教师工作台「考试详情」上传扫描件/补答案。`;
-    refreshExams();
-  } catch (e) { $("examMsg").textContent = e.message; }
-};
+// —— 建考与阅卷:建考已并入教师工作台「新建考试」,本页只保留已创建考试列表 ——
 
 async function refreshExams() {
   const list = await (await fetch("/api/v1/exams")).json();
@@ -714,7 +744,7 @@ async function refreshExams() {
   t.innerHTML = "<tr><th>考试</th><th>时间</th><th>卷数</th><th>题型</th><th>操作</th></tr>";
   for (const e of list) {
     const tr = document.createElement("tr");
-    tr.innerHTML = `<td>${OG.esc(e.id)}</td><td>${e.createdAt}</td><td>${e.students}</td>
+    tr.innerHTML = `<td>${OG.esc(e.name || e.id)}${e.name ? `<div class="hint">${OG.esc(e.id)}</div>` : ""}</td><td>${e.createdAt}</td><td>${e.students}</td>
       <td>${e.subject ? OG.esc(e.subject) + " · " : ""}客观 ${e.objective} + 主观 ${e.subjective}</td>
       <td style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
         <a href="/grader.html?exam=${e.id}">阅卷</a>
