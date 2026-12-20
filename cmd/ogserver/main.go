@@ -8,19 +8,19 @@
 package main
 
 import (
-	"math"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"image"
 	"io"
-	"context"
 	"io/fs"
 	"log"
-	"os/signal"
+	"math"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -208,6 +208,9 @@ func newServer(dataDir string, seed bool) (*Server, error) {
 	}))
 	mux.HandleFunc("PUT /api/v1/school", adminOnly(func(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		handleSchoolSet(w, r, school, u)
+	}))
+	mux.HandleFunc("PUT /api/v1/school/class-groups", adminOnly(func(w http.ResponseWriter, r *http.Request, u *auth.User) {
+		handleSchoolClassGroupsSet(w, r, school, u)
 	}))
 	mux.HandleFunc("GET /api/v1/school/sessions", staff(func(w http.ResponseWriter, r *http.Request, u *auth.User) {
 		handleSchoolSessionsGet(w, school, u)
@@ -774,14 +777,15 @@ func handleCreateExam(w http.ResponseWriter, r *http.Request, store *Store, bank
 	}
 	ex, err := store.Create(NewExam{
 		Layout: sheet.Layout, Key: key, Results: results, Slices: slicesByStudent,
-		Pages: nil, PageGroups: pageGroups, Threshold: opt.Threshold, CreatedBy: u.Username, Subject: r.FormValue("subject"), Roster: st,
+		Pages: nil, PageGroups: pageGroups, Threshold: opt.Threshold, CreatedBy: u.Username,
+		Name: strings.TrimSpace(r.FormValue("name")), Subject: r.FormValue("subject"), Roster: st,
 		Imposition: imposition,
-		ExamDate:  strings.TrimSpace(r.FormValue("examDate")),
-		Term:      strings.TrimSpace(r.FormValue("term")),
-		ExamType:  strings.TrimSpace(r.FormValue("examType")),
-		ExamGroup: strings.TrimSpace(r.FormValue("examGroup")),
-		Session:   session,
-		LayoutB:   layoutB, KeyB: keyBCanon, OrderB: orderB, ShortID: shortID,
+		ExamDate:   strings.TrimSpace(r.FormValue("examDate")),
+		Term:       strings.TrimSpace(r.FormValue("term")),
+		ExamType:   strings.TrimSpace(r.FormValue("examType")),
+		ExamGroup:  strings.TrimSpace(r.FormValue("examGroup")),
+		Session:    session,
+		LayoutB:    layoutB, KeyB: keyBCanon, OrderB: orderB, ShortID: shortID,
 		Preprocess: preprocessFrom(opt),
 		Overlays:   ing.overlays,
 	})
@@ -887,6 +891,7 @@ func handleListExams(w http.ResponseWriter, r *http.Request, store *Store, u *au
 		ID         string `json:"id"`
 		CreatedAt  string `json:"createdAt"`
 		CreatedBy  string `json:"createdBy"`
+		Name       string `json:"name,omitempty"`
 		Subject    string `json:"subject,omitempty"`
 		ExamDate   string `json:"examDate,omitempty"` // 考试日期(教务口径;空=未填,用 CreatedAt)
 		Term       string `json:"term,omitempty"`
@@ -916,7 +921,7 @@ func handleListExams(w http.ResponseWriter, r *http.Request, store *Store, u *au
 		}
 		out = append(out, summary{
 			ID: sm.ID, CreatedAt: sm.CreatedAt.Format("2006-01-02 15:04"), CreatedBy: sm.CreatedBy,
-			Subject: sm.Subject, ExamDate: sm.ExamDate, Term: sm.Term, ExamType: sm.ExamType, ExamGroup: sm.ExamGroup,
+			Name: sm.Name, Subject: sm.Subject, ExamDate: sm.ExamDate, Term: sm.Term, ExamType: sm.ExamType, ExamGroup: sm.ExamGroup,
 			Students:  sm.Students,
 			Objective: sm.Objective, Subjective: sm.Subjective,
 			Published: sm.Published, Mine: sm.CreatedBy == u.Username,
@@ -933,6 +938,7 @@ type examDetail struct {
 	ID         string                `json:"id"`
 	CreatedAt  string                `json:"createdAt"`
 	CreatedBy  string                `json:"createdBy"`
+	Name       string                `json:"name,omitempty"`
 	Subject    string                `json:"subject,omitempty"`
 	Students   int                   `json:"students"`
 	Objective  []card.QuestionSpec   `json:"objective"`
@@ -1040,7 +1046,7 @@ func handleExamDetail(w http.ResponseWriter, r *http.Request, store *Store, u *a
 	}
 	d := examDetail{
 		ID: ex.ID, CreatedAt: ex.CreatedAt.Format("2006-01-02 15:04"), CreatedBy: ex.CreatedBy,
-		Subject: ex.Subject, Students: len(ex.Results), Objective: ex.Layout.Questions,
+		Name: ex.Name, Subject: ex.Subject, Students: len(ex.Results), Objective: ex.Layout.Questions,
 		Key: ex.ObjectiveKey, Subjective: ex.Layout.Subjectives, Tasks: ex.Tasks, Threshold: ex.Threshold,
 		TaskMode: ex.TaskMode, ClassTasks: ex.ClassTasks, Classes: examClasses(ex), TaskDue: ex.TaskDue,
 		Published: ex.Published,

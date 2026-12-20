@@ -162,6 +162,7 @@ function delUser(i) { delUserByName(userRows[i] && userRows[i].username); }
 
 /* —— 组织架构:年级→班级归属 + 全校场次表(admin 维护;组长权限/名册分组/监考冲突检测的地基) —— */
 let schoolGrades = []; // [{name, classes[]}]
+let schoolClassGroups = []; // [{name, classes[]}] 自定义班级分类(可跨年级/交叠)
 let schoolSessions = []; // [{name, start, end}] 场次表(如 第1节 08:00-09:30)
 let knownClasses = [];
 let studentsCache = [];
@@ -179,6 +180,7 @@ async function loadSchool() {
   try {
     const sch = await fetchSchoolData();
     schoolGrades = (sch.grades || []).map(g => ({ name: g.name, classes: [...(g.classes || [])] }));
+    schoolClassGroups = (sch.classGroups || []).map(g => ({ name: g.name, classes: [...(g.classes || [])] }));
     schoolSessions = (sch.sessions || []).map(s => ({ name: s.name, start: s.start, end: s.end }));
     recomputeKnownClasses();
   } catch (e) { document.getElementById("schoolBox").innerHTML = `<span class="err">${OG.esc(e.message)}</span>`; return; }
@@ -207,6 +209,18 @@ function renderSchool() {
       <span class="hint">未归属班级(不进任何年级):${knownClasses.filter(c => !schoolGrades.some(g => g.classes.includes(c))).map(c => `<code>${OG.esc(c)}</code>`).join(" ") || "无"}</span>
     </div>`;
   }
+  // 自定义班级分类:建考选参加班级时可按自定义口径快速勾选(可跨年级,一个班可属多个分类)
+  html += `<div style="margin-top:18px"><b>自定义班级分类</b> <span class="hint">(建考选参加班级时可按分类快速勾选,如 物理班/文科班;可跨年级、一个班可属多个分类)</span></div>` +
+    (schoolClassGroups.length ? schoolClassGroups.map((g, i) => `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+      <input value="${OG.esc(g.name)}" placeholder="分类名(如 物理班)" style="width:150px" onchange="schoolClassGroups[${i}].name=this.value">
+      <input value="${OG.esc(g.classes.join(", "))}" placeholder="该分类班级(逗号分隔)" style="flex:1;min-width:260px" onchange="schoolClassGroups[${i}].classes=this.value.split(/[,，、]/).map(x=>x.trim()).filter(Boolean)">
+      <a href="#" class="danger" onclick="schoolClassGroups.splice(${i},1);renderSchool();return false">移除</a>
+    </div>`).join("") : `<p class="hint">暂无自定义分类。已知班级:${knownClasses.map(c => `<code>${OG.esc(c)}</code>`).join(" ") || "无"}</p>`) +
+    `<div style="display:flex;gap:10px;align-items:center;margin-top:4px;flex-wrap:wrap">
+      <button class="primary" onclick="saveClassGroups()">保存自定义分类</button>
+      <a href="#" onclick="addClassGroupRow();return false">+ 添加分类</a>
+    </div>`;
   // 全校场次表(教务时间颗粒):考试挂场次后,同日同场次的不同考试指派同一监考会被标冲突
   html += `<div style="margin-top:18px"><b>全校场次表</b> <span class="hint">(考试挂场次后用于监考冲突检测;为空 = 不启用)</span></div>` +
     (schoolSessions.length ? schoolSessions.map((s, i) => `
@@ -223,6 +237,17 @@ function renderSchool() {
   box.innerHTML = html;
 }
 function addGradeRow() { schoolGrades.push({ name: "", classes: [] }); renderSchool(); }
+function addClassGroupRow() { schoolClassGroups.push({ name: "", classes: [] }); renderSchool(); }
+async function saveClassGroups() {
+  const msg = document.getElementById("schoolMsg");
+  try {
+    await OG.jpost("/api/v1/school/class-groups", { classGroups: schoolClassGroups }, "PUT");
+    msg.textContent = "";
+    const sch = await fetchSchoolData();
+    schoolClassGroups = (sch.classGroups || []).map(g => ({ name: g.name, classes: [...(g.classes || [])] }));
+    renderSchool();
+  } catch (e) { msg.textContent = e.message; }
+}
 async function saveSchool() {
   const msg = document.getElementById("schoolMsg");
   try {

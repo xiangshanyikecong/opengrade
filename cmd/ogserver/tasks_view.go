@@ -16,6 +16,7 @@ import (
 // taskItem 是我的任务列表一行。
 type taskItem struct {
 	Exam       string `json:"exam"`
+	Name       string `json:"name,omitempty"`
 	Subject    string `json:"subject,omitempty"`
 	CreatedAt  string `json:"createdAt"`
 	Stage      string `json:"stage"`
@@ -107,7 +108,7 @@ func handleMyTasks(w http.ResponseWriter, r *http.Request, store *Store, school 
 		if len(questionals) == 0 && len(classes) == 0 && !mine {
 			continue // 载入后任务已不归我(改派/撤回/已评完):剔除
 		}
-		base := taskItem{Exam: ex.ID, Subject: ex.Subject,
+		base := taskItem{Exam: ex.ID, Name: ex.Name, Subject: ex.Subject,
 			CreatedAt: ex.CreatedAt.Format("2006-01-02 15:04"), Stage: stage.Stage, StageLabel: stage.Label}
 		objN := len(ex.Layout.Questions)
 

@@ -44,12 +44,15 @@ type AppealBan struct {
 }
 
 // School 是组织架构存储(零依赖单文件,模式同 bank.json)。
+// ClassGroups 是自定义班级分类(如"物理班/文科班/重点班"),与年级不同允许一个班归属多个分类,
+// 用于建考选班级时按教师自己的口径快速勾选。
 type School struct {
-	mu         sync.Mutex
-	path       string
-	Grades     []GradeDef   `json:"grades"`
-	Sessions   []SessionDef `json:"sessions,omitempty"` // 场次表(可为空 = 不启用时段/冲突检测)
-	AppealBans []AppealBan  `json:"appealBans,omitempty"`
+	mu          sync.Mutex
+	path        string
+	Grades      []GradeDef   `json:"grades"`
+	ClassGroups []GradeDef   `json:"classGroups,omitempty"`
+	Sessions    []SessionDef `json:"sessions,omitempty"` // 场次表(可为空 = 不启用时段/冲突检测)
+	AppealBans  []AppealBan  `json:"appealBans,omitempty"`
 }
 
 // LoadSchool 从数据目录加载组织架构;文件不存在视为空(未配置)。
@@ -87,6 +90,60 @@ func (s *School) Snapshot() []GradeDef {
 		out[i] = GradeDef{Name: g.Name, Classes: append([]string(nil), g.Classes...)}
 	}
 	return out
+}
+
+// ClassGroupsSnapshot 返回自定义班级分类深拷贝。
+func (s *School) ClassGroupsSnapshot() []GradeDef {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]GradeDef, len(s.ClassGroups))
+	for i, g := range s.ClassGroups {
+		out[i] = GradeDef{Name: g.Name, Classes: append([]string(nil), g.Classes...)}
+	}
+	return out
+}
+
+// SetClassGroups 整体替换自定义班级分类:分类名非空且不重复;分类内班级去空去重;
+// 允许一个班同时出现在多个分类里(自定义口径可交叠,如"重点班"∩"物理班")。
+func (s *School) SetClassGroups(groups []GradeDef) error {
+	if groups == nil {
+		groups = []GradeDef{}
+	}
+	norm := make([]GradeDef, 0, len(groups))
+	seenName := map[string]bool{}
+	for _, g := range groups {
+		name := strings.TrimSpace(g.Name)
+		if name == "" {
+			return fmt.Errorf("分类名不能为空")
+		}
+		if seenName[name] {
+			return fmt.Errorf("分类 %s 重复", name)
+		}
+		seenName[name] = true
+		seenCls := map[string]bool{}
+		classes := make([]string, 0, len(g.Classes))
+		for _, c := range g.Classes {
+			c = strings.TrimSpace(c)
+			if c == "" || seenCls[c] {
+				continue
+			}
+			seenCls[c] = true
+			classes = append(classes, c)
+		}
+		norm = append(norm, GradeDef{Name: name, Classes: classes})
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	old := s.ClassGroups
+	s.ClassGroups = norm
+	if err := s.save(); err != nil {
+		s.ClassGroups = old // 落盘失败回滚内存,保持与磁盘一致
+		return err
+	}
+	return nil
 }
 
 // SessionsSnapshot 返回场次表深拷贝。
@@ -319,17 +376,37 @@ func (s *School) ClassesOfGrades(grades []string) []string {
 	return out
 }
 
-// handleSchoolGet GET /api/v1/school → {grades:[...], sessions:[...]}(教职员可读,建考/场次下拉用)。
+// handleSchoolGet GET /api/v1/school → {grades, classGroups, sessions}(教职员可读,建考/场次下拉用)。
 func handleSchoolGet(w http.ResponseWriter, school *School, _ *auth.User) {
 	grades := school.Snapshot()
 	if grades == nil {
 		grades = []GradeDef{} // 空列表返回 [] 而非 null
 	}
+	classGroups := school.ClassGroupsSnapshot()
+	if classGroups == nil {
+		classGroups = []GradeDef{}
+	}
 	sessions := school.SessionsSnapshot()
 	if sessions == nil {
 		sessions = []SessionDef{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"grades": grades, "sessions": sessions})
+	writeJSON(w, http.StatusOK, map[string]any{"grades": grades, "classGroups": classGroups, "sessions": sessions})
+}
+
+// handleSchoolClassGroupsSet PUT /api/v1/school/class-groups {classGroups:[...]}(仅管理员;整体替换)。
+func handleSchoolClassGroupsSet(w http.ResponseWriter, r *http.Request, school *School, _ *auth.User) {
+	var req struct {
+		ClassGroups []GradeDef `json:"classGroups"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		httpError(w, http.StatusBadRequest, err)
+		return
+	}
+	if err := school.SetClassGroups(req.ClassGroups); err != nil {
+		httpError(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // handleSchoolSessionsGet GET /api/v1/school/sessions → 场次表(教职员可读)。

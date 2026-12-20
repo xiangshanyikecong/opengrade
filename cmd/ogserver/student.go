@@ -169,6 +169,7 @@ func handleStudentExams(w http.ResponseWriter, r *http.Request, store *Store, u 
 		CreatedAt string  `json:"createdAt"`
 		ExamDate  string  `json:"examDate,omitempty"` // 考试日期(教务口径;缺省回退扫描时间)
 		Child     string  `json:"child,omitempty"`    // 家长视图下对应的子女考号
+		Name      string  `json:"name,omitempty"`     // 考试名称(教师填写;空则前端回退学科)
 		Subject   string  `json:"subject,omitempty"`
 		Found     bool    `json:"found"`
 		Absent    bool    `json:"absent"` // 该场考试登记为缺考
@@ -229,7 +230,7 @@ func handleStudentExams(w http.ResponseWriter, r *http.Request, store *Store, u 
 				continue
 			}
 			it := item{ID: ex.ID, CreatedAt: ex.CreatedAt.Format("2006-01-02 15:04"), ExamDate: examDateOf(ex),
-				Subject: ex.Subject, Found: true, Absent: line.Absent, Score: line.Score, Total: line.Total,
+				Name: ex.Name, Subject: ex.Subject, Found: true, Absent: line.Absent, Score: line.Score, Total: line.Total,
 				Rank: line.Rank, Child: reg}
 			cls := u.Class
 			if cls == "" {
