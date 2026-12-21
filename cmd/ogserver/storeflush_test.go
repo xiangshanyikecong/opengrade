@@ -136,7 +136,7 @@ func TestSyncOpsStillImmediate(t *testing.T) {
 	if !diskExam(t, s.dir, ex.ID).Published {
 		t.Fatal("发布应同步落盘")
 	}
-	if err := s.SetMeta(ex.ID, &[]string{"2026-10-31"}[0], nil, nil, nil, nil, nil, "t1"); err != nil {
+	if err := s.SetMeta(ex.ID, nil, &[]string{"2026-10-31"}[0], nil, nil, nil, nil, nil, "t1"); err != nil {
 		t.Fatal(err)
 	}
 	if de := diskExam(t, s.dir, ex.ID); de.ExamDate != "2026-10-31" {

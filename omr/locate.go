@@ -42,6 +42,7 @@ func findLocators(bin *bitmap, sheet *card.Sheet) ([4]image.Point, error) {
 	small := downsample(bin, ds)
 	ox, oy, small := trimFrame(small)
 	blobs := connectedBlobs(small)
+	shape := shapeCtx{orig: bin, ds: ds, ox: ox, oy: oy}
 
 	var best [4]locatorCand
 	var have [4]bool
@@ -50,14 +51,20 @@ func findLocators(bin *bitmap, sheet *card.Sheet) ([4]image.Point, error) {
 	var cal *locatorExpect
 	var banned [][2]float64 // 审计吊销的假角标位置(降采样坐标),重找轮次全员拒收
 	runLadder := func() {
-		runGates(blobs, small, std, &have, &best, ds, sheet, banned)
+		runGates(blobs, small, shape, std, &have, &best, ds, sheet, banned)
 		if countMissing(&have) > 0 {
 			if cal == nil {
-				cal = calibratedExpect(blobs, small, sheet, ds)
+				cal = calibratedExpect(blobs, small, sheet, ds, shape)
 			}
 			if cal != nil {
-				runGates(blobs, small, cal, &have, &best, ds, sheet, banned)
+				runGates(blobs, small, shape, cal, &have, &best, ds, sheet, banned)
 			}
+		}
+		if countMissing(&have) > 0 {
+			// 大角度旋转/横向倒置:角标已跨象限,连通域闸门与象限锚定校准都失效;
+			// 不依赖象限先验的全局四角相似匹配兜底(朝向由 orientLocators 判分)。
+			// 只写回真正命中的角;缺角再交给下面的模板/吸附/三仿射推算。
+			matchQuadGlobal(blobs, small, sheet, ds, shape, &have, &best, banned)
 		}
 		if countMissing(&have) > 0 {
 			rescueTemplate(small, std, &have, &best, ds, sheet, banned)
@@ -66,9 +73,9 @@ func findLocators(bin *bitmap, sheet *card.Sheet) ([4]image.Point, error) {
 			}
 		}
 		if countMissing(&have) > 0 {
-			suckNear(blobs, small, std, &have, &best, ds, sheet, banned)
+			suckNear(blobs, small, shape, std, &have, &best, ds, sheet, banned)
 			if cal != nil {
-				suckNear(blobs, small, cal, &have, &best, ds, sheet, banned)
+				suckNear(blobs, small, shape, cal, &have, &best, ds, sheet, banned)
 			}
 		}
 	}
@@ -103,7 +110,8 @@ func findLocators(bin *bitmap, sheet *card.Sheet) ([4]image.Point, error) {
 		// 降采样块中心补偿 + 黑边裁剪偏移还原
 		out[q] = image.Point{best[q].pt.X + ox*ds + ds/2, best[q].pt.Y + oy*ds + ds/2}
 	}
-	return out, nil
+	// 四角方块彼此同构:按版面内容判定 0/90/180/270° 朝向,倒置或横放的扫描件自动转正
+	return orientLocators(sheet, bin, out), nil
 }
 
 func countMissing(have *[4]bool) int {
@@ -160,7 +168,7 @@ func auditRegCode(sheet *card.Sheet, ds int, have *[4]bool, best *[4]locatorCand
 //   - 码区排除:回代版面坐标落在考号码区(条码/QR)内的一律不认;
 //   - 期望距离:标准折算用 0.40×图宽(纸张大幅平移容忍);
 //     校准几何用 0.18×图宽(残余不确定性只有旋转/透视,收紧扣死假候选)。
-func runGates(blobs []blob, small *bitmap, exp *locatorExpect, have *[4]bool, best *[4]locatorCand, ds int, sheet *card.Sheet, banned [][2]float64) {
+func runGates(blobs []blob, small *bitmap, shape shapeCtx, exp *locatorExpect, have *[4]bool, best *[4]locatorCand, ds int, sheet *card.Sheet, banned [][2]float64) {
 	distFrac := 0.40
 	if exp.calibrated {
 		distFrac = 0.18
@@ -174,10 +182,9 @@ func runGates(blobs []blob, small *bitmap, exp *locatorExpect, have *[4]bool, be
 			continue
 		}
 		fill := float64(bl.area) / float64(w*h)
-		if fill < 0.80 {
-			continue
-		}
-		if !squareCorners(small, bl) {
+		// 轴对齐方块走廉价方角检查(须高填充);旋转后的方块包围盒四角露白,
+		// 改走旋转无关的实心方块判定(见 orient.go shapeCtx.solidSquare),涂卡圆/文字块仍被排除。
+		if !((fill >= 0.80 && squareCorners(small, bl)) || shape.solidSquare(bl)) {
 			continue
 		}
 		aspect := float64(w) / float64(h)
@@ -185,6 +192,16 @@ func runGates(blobs []blob, small *bitmap, exp *locatorExpect, have *[4]bool, be
 			continue
 		}
 		q := quadrant(bl.cx(), bl.cy(), small.W, small.H)
+		if exp.calibrated {
+			// 实测校准几何可能带旋转:按"最近期望角"归属,不再假设图像象限=版面象限
+			q = -1
+			bestD := math.MaxFloat64
+			for i := 0; i < 4; i++ {
+				if d := math.Hypot(bl.cx()-exp.pos[i][0], bl.cy()-exp.pos[i][1]); d < bestD {
+					bestD, q = d, i
+				}
+			}
+		}
 		if q < 0 {
 			continue
 		}
@@ -205,6 +222,20 @@ func runGates(blobs []blob, small *bitmap, exp *locatorExpect, have *[4]bool, be
 			}
 			lh[q] = true
 		}
+	}
+	if exp.calibrated {
+		// 实测校准几何可能使用与标准折算不同的角点标号:整组替换而非逐槽合并,
+		// 避免旧标号下的候选残留在未命中的槽里造成同一角点重复占两个槽。
+		for q := 0; q < 4; q++ {
+			if lh[q] {
+				best[q] = local[q]
+				have[q] = true
+			} else {
+				best[q] = locatorCand{}
+				have[q] = false
+			}
+		}
+		return
 	}
 	for q := 0; q < 4; q++ {
 		if !have[q] && lh[q] {
@@ -247,7 +278,7 @@ func squareCorners(b *bitmap, bl blob) bool {
 }
 
 // suckNear 吸附近:各闸门筛掉被裁切的定位块时,在其期望位置附近按"最近的大块墨迹"找回。
-func suckNear(blobs []blob, small *bitmap, exp *locatorExpect, have *[4]bool, best *[4]locatorCand, ds int, sheet *card.Sheet, banned [][2]float64) {
+func suckNear(blobs []blob, small *bitmap, shape shapeCtx, exp *locatorExpect, have *[4]bool, best *[4]locatorCand, ds int, sheet *card.Sheet, banned [][2]float64) {
 	for q := 0; q < 4; q++ {
 		if have[q] {
 			continue
@@ -258,8 +289,9 @@ func suckNear(blobs []blob, small *bitmap, exp *locatorExpect, have *[4]bool, be
 			if float64(bl.area) < 0.22*exp.side*exp.side {
 				continue // 至少要有一小块实心墨迹(裁剩的角)
 			}
-			if !squareCorners(small, bl) {
-				continue // 裁剩的角也该有黑角;整圆涂点四角露白,不认
+			wB, hB := float64(bl.w()), float64(bl.h())
+			if !((float64(bl.area)/(wB*hB) >= 0.80 && squareCorners(small, bl)) || shape.solidSquare(bl)) {
+				continue // 裁剩的角也该有黑角/实心方块的径向特征;整圆涂点不认
 			}
 			if isBanned(banned, int(bl.cx()), int(bl.cy()), exp.side) {
 				continue

@@ -81,8 +81,8 @@ func writeSVGBody(b *bytes.Buffer, s *Sheet, f *Filling) {
 		textEnd(b, g.variantDots[0].x-pageDotPitch*0.9, g.variantDots[0].y, 3.5, n.Variant+"卷")
 	}
 	if s.PageCount > 1 {
-		// 右端留在 190mm:紧贴定位块会被连成连通域,破坏角标定位
-		textEnd(b, PageWMM-marginX-6, g.title.y, 3.5, fmt.Sprintf("第 %d/%d 页", s.PageNo, s.PageCount))
+		// 右端留在 190mm:紧贴定位块会被连成连通域,破坏角标定位;与页点同行(历史 y=11mm)
+		textEnd(b, PageWMM-marginX-6, pageMarkY, 3.5, fmt.Sprintf("第 %d/%d 页", s.PageNo, s.PageCount))
 		// 页点:第 k 点实心 = 第 k 页(OMR 机器判读页号,按页归组/缺页告警用)
 		const halfDot = pageDotSide / 2
 		for i, p := range g.pageDots {

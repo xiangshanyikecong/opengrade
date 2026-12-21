@@ -125,6 +125,7 @@ func handleExamMeta(w http.ResponseWriter, r *http.Request, store *Store, u *aut
 		return
 	}
 	var req struct {
+		Name      *string `json:"name"`
 		ExamDate  *string `json:"examDate"`
 		Term      *string `json:"term"`
 		ExamType  *string `json:"examType"`
@@ -141,7 +142,7 @@ func handleExamMeta(w http.ResponseWriter, r *http.Request, store *Store, u *aut
 		httpError(w, http.StatusBadRequest, fmt.Errorf("场次 %q 不在全校场次表中(先到用户管理/组织架构维护场次)", *req.Session))
 		return
 	}
-	if err := store.SetMeta(ex.ID, req.ExamDate, req.Term, req.ExamType, req.ExamGroup, req.Session, req.Anonymous, u.Username); err != nil {
+	if err := store.SetMeta(ex.ID, req.Name, req.ExamDate, req.Term, req.ExamType, req.ExamGroup, req.Session, req.Anonymous, u.Username); err != nil {
 		httpError(w, http.StatusBadRequest, err)
 		return
 	}

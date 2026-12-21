@@ -73,7 +73,7 @@ func createManualExam(w http.ResponseWriter, r *http.Request, store *Store, u *a
 	}
 	ex, err := store.Create(NewExam{
 		Layout: layout, Key: []string{}, Results: results,
-		CreatedBy: u.Username, Subject: subject, Roster: st,
+		CreatedBy: u.Username, Name: strings.TrimSpace(r.FormValue("name")), Subject: subject, Roster: st,
 		ExamDate:   strings.TrimSpace(r.FormValue("examDate")),
 		Term:       strings.TrimSpace(r.FormValue("term")),
 		ExamType:   strings.TrimSpace(r.FormValue("examType")),
@@ -126,7 +126,7 @@ func handleManualScores(w http.ResponseWriter, r *http.Request, store *Store, u 
 		OK      bool    `json:"ok"`
 		Name    string  `json:"name,omitempty"`
 		Err     string  `json:"error,omitempty"`
-		Ver     int     `json:"ver,omitempty"`           // 写入后的新版本(成功)或服务器当前版本(冲突)
+		Ver     int     `json:"ver,omitempty"`          // 写入后的新版本(成功)或服务器当前版本(冲突)
 		Current float64 `json:"currentScore,omitempty"` // 冲突时服务器当前分数,前端提示刷新口径
 	}
 	out := []result{}

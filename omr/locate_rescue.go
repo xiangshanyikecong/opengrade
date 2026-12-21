@@ -48,7 +48,7 @@ func standardExpect(sheet *card.Sheet, ds int) *locatorExpect {
 // 候选只卡相对尺寸与方正度,不预设绝对大小,因此对打印缩放、
 // 扫描 DPI、照片留白一律成立;粘连块实心度不足自然出局。
 // 至少两个候选互相印证(得分 ≥2)才采纳,返回 nil 表示校准失败。
-func calibratedExpect(blobs []blob, b *bitmap, sheet *card.Sheet, ds int) *locatorExpect {
+func calibratedExpect(blobs []blob, b *bitmap, sheet *card.Sheet, ds int, shape shapeCtx) *locatorExpect {
 	lo := 0.008 * float64(min(b.W, b.H)) // 定位块边长≈页宽 4.8%;52% 打印缩放×畸变留白后也有 ~1.1%
 	hi := 0.12 * float64(min(b.W, b.H))
 	var cands []blob
@@ -57,30 +57,109 @@ func calibratedExpect(blobs []blob, b *bitmap, sheet *card.Sheet, ds int) *locat
 		if float64(w) < lo || float64(w) > hi || float64(h) < lo || float64(h) > hi {
 			continue
 		}
-		if float64(bl.area)/float64(w*h) < 0.80 {
-			continue
-		}
-		if !squareCorners(b, bl) { // 排除涂卡圆与成组涂点(实心度擦线的假方块)
-			continue
-		}
 		asp := float64(w) / float64(h)
-		if asp < 0.70 || asp > 1.40 { // 校准用比主闸门更严的方正度
+		if asp < 0.60 || asp > 1.67 { // 旋转方块外接框仍接近正方形(±45° 均为方框)
+			continue
+		}
+		// 轴对齐方块走"高填充+方角"廉价检查;倾斜旋转的方块包围盒四角露白,
+		// 走旋转无关的实心方块判定(径向比+面积/半径指标,实心涂卡圆被排除)。
+		fill := float64(bl.area) / float64(w*h)
+		if !((fill >= 0.80 && squareCorners(b, bl)) || shape.solidSquare(bl)) {
 			continue
 		}
 		cands = append(cands, bl)
 	}
-	const voteR = 0.15 // 互证半径(×图宽):容纳 ±4° 旋转下对角预测的偏差
-	bestScore := 1
+	if len(cands) < 2 {
+		return nil
+	}
+	sheetPt := func(q int) [2]float64 {
+		return [2]float64{float64(sheet.Locators[q].X), float64(sheet.Locators[q].Y)}
+	}
+	// 1) 双锚互证(相似变换含旋转):任取两候选分别充当两角,反推缩放+旋转,
+	//    预测其余两角并计票。不依赖象限先验,旋转到角标跨象限(>~33°)同样成立;
+	//    矩形 4 重旋转对称会使 4 种角标标注同分,取任一种即可 ——
+	//    最终朝向由 findLocators 末尾 orientLocators 按版面内容统一判定。
+	bestScore := 2 // 至少 3 角互证才采纳
+	bestAngle := math.MaxFloat64
+	voteR := 0.06 * float64(b.W)
 	var best *locatorExpect
+	for _, c := range cands {
+		for _, d := range cands {
+			if d == c {
+				continue
+			}
+			vix, viy := d.cx()-c.cx(), d.cy()-c.cy()
+			if math.Hypot(vix, viy) < 1 {
+				continue
+			}
+			for q := 0; q < 4; q++ {
+				sx0, sy0 := sheetPt(q)[0], sheetPt(q)[1]
+				for i := 0; i < 4; i++ {
+					if i == q {
+						continue
+					}
+					vsx, vsy := sheetPt(i)[0]-sx0, sheetPt(i)[1]-sy0
+					den := vsx*vsx + vsy*vsy
+					if den == 0 {
+						continue
+					}
+					a := (vix*vsx + viy*vsy) / den  // k·cosθ(小图像素 / 版面像素)
+					bb := (viy*vsx - vix*vsy) / den // k·sinθ
+					k := math.Hypot(a, bb)
+					if k < 0.06 || k > 1.5 {
+						continue
+					}
+					e := &locatorExpect{side: float64(sheet.LocatorSidePx) * k, calibrated: true}
+					for j := 0; j < 4; j++ {
+						dx, dy := sheetPt(j)[0]-sx0, sheetPt(j)[1]-sy0
+						e.pos[j] = [2]float64{c.cx() + a*dx - bb*dy, c.cy() + bb*dx + a*dy}
+					}
+					score := 0
+					for j := 0; j < 4; j++ {
+						for _, o := range cands {
+							if math.Hypot(o.cx()-e.pos[j][0], o.cy()-e.pos[j][1]) < voteR {
+								score++
+								break
+							}
+						}
+					}
+					if score < 3 {
+						continue
+					}
+					// 矩形旋转对称:同一 4 点组有 4 种角标标注同分;取旋转角最小者,
+					// 保持"版面角→图像象限"的常规对应(大角度旋转时由全局匹配与内容判向兜底)。
+					ang := math.Abs(math.Atan2(bb, a))
+					if score < bestScore || (score == bestScore && ang >= bestAngle) {
+						continue
+					}
+					bestScore, bestAngle = score, ang
+					best = e
+					cx0, cy0 := c.cx(), c.cy()
+					det := a*a + bb*bb
+					// 逆映射:小图像素 → 300DPI 版面像素
+					best.inv = func(p [2]float64) [2]float64 {
+						dx, dy := p[0]-cx0, p[1]-cy0
+						return [2]float64{sx0 + (a*dx+bb*dy)/det, sy0 + (-bb*dx+a*dy)/det}
+					}
+				}
+			}
+		}
+	}
+	if best != nil {
+		return best
+	}
+	// 2) 历史兜底:单锚 + 尺寸换算(无旋转),容纳只找到两个互证角标(其余被遮挡/裁切)的场景。
+	const fallbackVoteR = 0.15
+	fbScore := 1
+	var fbBest *locatorExpect
+	var fbAnchor blob
+	fbQ := 0
 	for _, c := range cands {
 		cside := (float64(c.w()) + float64(c.h())) / 2
 		for q := 0; q < 4; q++ {
-			// 锚点假说必须与候选所在图像象限一致:右上区域的墨块不能当左上锚,
-			// 否则真角标会互证出"假星座"并带偏全部期望位置(实测踩过)。
 			if quadrant(c.cx(), c.cy(), b.W, b.H) != q {
 				continue
 			}
-			// 假设 c 是第 q 角:k = 实测边长/版面边长,把版面坐标线性映射到本图
 			k := cside / float64(sheet.LocatorSidePx)
 			e := &locatorExpect{side: cside}
 			score := 1
@@ -100,33 +179,35 @@ func calibratedExpect(blobs []blob, b *bitmap, sheet *card.Sheet, ds int) *locat
 					if dside < 0.5*cside || dside > 2.0*cside {
 						continue
 					}
-					if math.Hypot(d.cx()-e.pos[i][0], d.cy()-e.pos[i][1]) < voteR*float64(b.W) {
+					if math.Hypot(d.cx()-e.pos[i][0], d.cy()-e.pos[i][1]) < fallbackVoteR*float64(b.W) {
 						score++
 						break
 					}
 				}
 			}
-			if score > bestScore {
-				bestScore = score
-				best = e
-				best.calibrated = true
-				// 逆映射:以锚点象限 q 为基准,尺度 k 的倒数回代版面坐标
-				cx0, cy0 := c.cx(), c.cy()
-				sq := sheet.Locators[q]
-				invK := float64(sheet.LocatorSidePx) / cside
-				best.inv = func(p [2]float64) [2]float64 {
-					return [2]float64{
-						float64(sq.X) + (p[0]-cx0)*invK,
-						float64(sq.Y) + (p[1]-cy0)*invK,
-					}
-				}
+			if score > fbScore {
+				fbScore = score
+				fbBest = e
+				fbAnchor, fbQ = c, q
 			}
 		}
 	}
-	if best == nil {
+	if fbBest == nil {
 		return nil
 	}
-	return best
+	fbBest.calibrated = true
+	// 逆映射:以锚点象限为基准,尺度 k 的倒数回代版面坐标
+	cside := (float64(fbAnchor.w()) + float64(fbAnchor.h())) / 2
+	invK := float64(sheet.LocatorSidePx) / cside
+	cx0, cy0 := fbAnchor.cx(), fbAnchor.cy()
+	sq := sheet.Locators[fbQ]
+	fbBest.inv = func(p [2]float64) [2]float64 {
+		return [2]float64{
+			float64(sq.X) + (p[0]-cx0)*invK,
+			float64(sq.Y) + (p[1]-cy0)*invK,
+		}
+	}
+	return fbBest
 }
 
 // fitAnchorMap 由指定角标集拟合 降采样图坐标→版面坐标 的映射

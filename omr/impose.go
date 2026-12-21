@@ -134,6 +134,7 @@ func imposeCandidatesWin(bin *bitmap, loK, hiK float64) []imposeCand {
 	small := downsample(bin, ds)
 	ox, oy, small := trimFrame(small)
 	blobs := connectedBlobs(small)
+	shape := shapeCtx{orig: bin, ds: ds, ox: ox, oy: oy}
 	expSide := float64(small.W) * imposeLocatorFrac
 	var out []imposeCand
 	for _, bl := range blobs {
@@ -141,10 +142,9 @@ func imposeCandidatesWin(bin *bitmap, loK, hiK float64) []imposeCand {
 		if w < expSide*loK || w > expSide*hiK || h < expSide*loK || h > expSide*hiK {
 			continue
 		}
-		if float64(bl.area)/(w*h) < 0.72 { // 实心方块;实涂圆 π/4≈0.785 但尺寸不达闸
-			continue
-		}
-		if !squareCorners(small, bl) { // 四角墨迹:拦住涂卡圆/文字笔画
+		fill := float64(bl.area) / (w * h)
+		// 轴对齐方块走方角检查;倾斜扫描的方块包围盒四角露白,走旋转无关实心方块判定
+		if !((fill >= 0.72 && squareCorners(small, bl)) || shape.solidSquare(bl)) {
 			continue
 		}
 		aspect := w / h

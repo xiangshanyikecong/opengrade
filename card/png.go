@@ -110,10 +110,10 @@ func RenderPNG(s *Sheet, f *Filling) *raster.Canvas {
 		px := mmToPx(3.5)
 		rightPx := mmToPx(PageWMM - marginX - 6) // 避开右上定位块
 		if tf != nil {
-			tf.DrawRight(c, rightPx, mmToPx(g.title.y)-px/2, mk, px, black)
+			tf.DrawRight(c, rightPx, mmToPx(pageMarkY)-px/2, mk, px, black)
 		} else {
 			w := raster.TextWidth(asciiOrQ(mk), max(1, px*5/33))
-			c.Text(rightPx-w, mmToPx(g.title.y), asciiOrQ(mk), max(1, px*5/33), black)
+			c.Text(rightPx-w, mmToPx(pageMarkY), asciiOrQ(mk), max(1, px*5/33), black)
 		}
 		// 页点:第 k 点实心 = 第 k 页(OMR 机器判读页号,按页归组/缺页告警用)
 		halfDot := mmToPx(pageDotSide / 2)

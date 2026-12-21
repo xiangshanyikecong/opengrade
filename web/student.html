@@ -127,7 +127,9 @@ function renderList() {
       : (e.hasOpen ? ' <span class="pill" style="background:#fff3cd;color:#9a3412;border-radius:8px;padding:1px 6px;font-size:11px">复核待处理</span>' : "");
     // 考试列用「学科 + 考试日期」识别,12 位随机 ID 降为悬停提示(此前学生只能靠扫描时间认考试)
     const when = e.examDate || (e.createdAt || "").slice(0, 10);
-    html += `<tr><td title="考试编号 ${OG.esc(e.id)}"><b>${OG.esc(e.subject || "考试")}</b>${when ? ` <span class="hint">${OG.esc(when)}</span>` : ""}${badge}</td>
+    const title = e.name || e.subject || "考试";
+    const sub = e.name && e.subject ? ` <span class="hint">${OG.esc(e.subject)}</span>` : "";
+    html += `<tr><td title="考试编号 ${OG.esc(e.id)}"><b>${OG.esc(title)}</b>${sub}${when ? ` <span class="hint">${OG.esc(when)}</span>` : ""}${badge}</td>
       <td>${e.absent ? `<span class="hint">缺考</span>` : `<b>${e.score}</b> / ${e.total}`}</td>
       <td>${e.rank && !e.absent ? `第 ${e.rank} 名` : "-"}</td>
       <td>${e.classMean ? e.classMean.toFixed(1) : "-"}</td>

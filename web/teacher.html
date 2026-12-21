@@ -7,6 +7,7 @@
 <link rel="stylesheet" href="/common.css">
 <style>
   * { box-sizing:border-box; }
+  [hidden] { display:none !important; } /* 让 hidden 属性压过 .cr-empty 等 display 规则 */
   body { font-family:"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif; }
   header { display:flex; align-items:center; gap:14px; padding:12px 24px; background:#fff; border-bottom:1px solid var(--line); }
   header h1 { font-size:17px; margin:0; }
@@ -47,6 +48,91 @@
   .seat { border:1px solid var(--line); border-radius:6px; padding:4px; font-size:12px; cursor:pointer; min-height:56px; }
   .seat.empty { opacity:.45; }
   .seat.sel { outline:2px solid var(--brand); }
+  /* —— 新建考试:三步向导 —— */
+  .cr-wrap { max-width: 920px; }
+  .cr-top { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; margin-bottom:14px; flex-wrap:wrap; }
+  .cr-h1 { font-size:20px; font-weight:700; margin:0 0 2px; }
+  .cr-linkbtn { display:inline-flex; align-items:center; gap:4px; border:1px solid var(--line); border-radius:8px; background:#fff; padding:6px 12px; font-size:13px; color:var(--ink); white-space:nowrap; }
+  .cr-linkbtn:hover { border-color:var(--brand); color:var(--brand); }
+  .cr-linkbtn.primary { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .cr-linkbtn.primary:hover { background:var(--brand-deep); color:#fff; }
+  .cr-kind { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; }
+  .cr-kind-btn { display:flex; align-items:center; gap:10px; text-align:left; padding:12px 14px; background:#fff; border:1.5px solid var(--line); border-radius:12px; cursor:pointer; color:var(--ink); }
+  .cr-kind-btn:hover { border-color:#b9e6d9; }
+  .cr-kind-btn.active { border-color:var(--brand); background:var(--brand-light); box-shadow:0 0 0 1px var(--brand) inset; }
+  .cr-kind-ico { font-size:22px; flex:none; line-height:1; }
+  .cr-kind-txt { display:grid; gap:2px; }
+  .cr-kind-txt b { font-size:14px; }
+  .cr-kind-txt span { font-size:12px; color:var(--text2); }
+  .cr-step { background:#fff; border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:14px; }
+  .cr-step-head { display:flex; align-items:center; gap:8px; margin-bottom:12px; flex-wrap:wrap; }
+  .cr-no { width:24px; height:24px; border-radius:50%; background:var(--brand); color:#fff; display:grid; place-items:center; font-size:13px; font-weight:700; flex:none; }
+  .cr-step-head b { font-size:15px; }
+  .cr-step-sub { font-size:12px; color:var(--text2); }
+  .cr-empty { display:flex; align-items:center; gap:14px; background:var(--bg); border:1px dashed var(--line); border-radius:10px; padding:16px; flex-wrap:wrap; }
+  .cr-empty > div:first-child { font-size:28px; line-height:1; }
+  .cr-empty-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-left:auto; }
+  .cr-card-row { display:flex; gap:16px; align-items:flex-start; flex-wrap:wrap; }
+  .cr-preview { width:160px; flex:none; border:1px solid var(--line); border-radius:8px; padding:4px; background:#fff; }
+  .cr-preview img { width:100%; display:block; border-radius:4px; }
+  .cr-layout-info { flex:1; min-width:240px; }
+  .cr-title { font-size:15px; font-weight:700; margin-bottom:6px; }
+  .cr-tags { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; }
+  .cr-tag { font-size:12px; padding:2px 9px; border-radius:10px; background:var(--bg); color:#4b5563; }
+  .cr-tag-strong { background:var(--brand-light); color:var(--brand); font-weight:600; }
+  .cr-layout-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .cr-layout-actions .ghost { padding:5px 12px; }
+  .cr-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px 14px; }
+  .cr-grid label, .cr-grid3 label { display:grid; gap:4px; font-size:13px; color:#4b5563; align-content:start; }
+  .cr-grid input, .cr-grid select, .cr-grid3 input, .cr-grid3 select { padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:13.5px; width:100%; min-width:0; }
+  .cr-grid label > .hint { font-weight:400; }
+  .cr-span2 { grid-column:1/-1; }
+  .cr-field { margin-top:12px; }
+  .cr-label { font-size:13px; color:#4b5563; margin-bottom:6px; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  .cr-chips { display:flex; gap:8px; flex-wrap:wrap; }
+  .cr-viewbar { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:8px; }
+  .cr-viewtab { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:14px; padding:2px 12px; font-size:12px; cursor:pointer; }
+  .cr-viewtab:hover { border-color:var(--brand); color:var(--brand); }
+  .cr-viewtab.on { background:var(--brand-light); border-color:var(--brand); color:var(--brand-deep); font-weight:600; }
+  .cr-classgroups { display:grid; gap:10px; }
+  .cr-classgroup { border:1px solid var(--line); border-radius:10px; padding:10px 12px; background:#fbfcfd; }
+  .cr-classgroup-head { display:flex; align-items:center; gap:8px; margin-bottom:8px; flex-wrap:wrap; }
+  .cr-classgroup-head b { font-size:13px; }
+  .cr-mini { border:1px solid var(--line); background:#fff; color:var(--brand); border-radius:12px; padding:1px 10px; font-size:12px; cursor:pointer; }
+  .cr-mini:hover { border-color:var(--brand); background:var(--brand-light); }
+  .cr-chip { display:inline-flex; align-items:center; gap:6px; border:1.5px solid var(--line); background:#fff; color:var(--ink); border-radius:18px; padding:5px 12px; font-size:13px; cursor:pointer; }
+  .cr-chip span { font-size:11.5px; color:var(--text2); }
+  .cr-chip:hover { border-color:#b9e6d9; }
+  .cr-chip.on { border-color:var(--brand); background:var(--brand-light); color:var(--brand-deep); font-weight:600; }
+  .cr-chip.on span { color:var(--brand); }
+  .cr-roster-manual { margin-top:8px; }
+  .cr-roster-manual summary { cursor:pointer; }
+  .cr-roster-manual textarea, #layoutEditBox textarea, .cr-adv textarea { width:100%; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-family:monospace; font-size:12px; resize:vertical; margin-top:4px; }
+  .cr-key-quick { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .cr-key-quick input { flex:1; min-width:220px; padding:8px 10px; border:1px solid var(--line); border-radius:8px; font-size:14px; font-family:monospace; }
+  .cr-key-preview { display:flex; gap:4px; flex-wrap:wrap; margin-top:8px; }
+  .cr-kchip { display:inline-flex; align-items:center; gap:3px; padding:1px 6px; border-radius:6px; background:var(--brand-light); color:var(--brand-deep); font-size:12px; font-family:monospace; }
+  .cr-kchip i { font-style:normal; font-size:10px; color:var(--text2); }
+  .cr-kchip.miss { background:var(--bg); color:var(--text2); }
+  #keyDetails { margin-top:10px; }
+  #keyDetails > summary { cursor:pointer; font-size:13px; color:var(--brand); }
+  .cr-keygrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(62px,1fr)); gap:5px; margin-top:8px; }
+  .cr-keygrid label { display:grid; gap:2px; text-align:center; font-size:11.5px; color:var(--text2); }
+  .cr-keygrid input { width:100%; padding:5px 4px; text-align:center; font-size:13px; font-family:monospace; border:1px solid var(--line); border-radius:6px; }
+  .cr-adv { background:#fff; border:1px solid var(--line); border-radius:12px; padding:12px 16px; margin-bottom:14px; }
+  .cr-adv > summary { cursor:pointer; font-size:13px; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  .cr-adv-body { margin-top:12px; display:grid; gap:12px; }
+  .cr-grid3 { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 14px; }
+  .cr-adv .cr-ab { margin-top:10px; border-top:1px dashed var(--line); padding-top:10px; }
+  .cr-adv .cr-ab > summary { cursor:pointer; font-size:13px; }
+  .cr-check { display:flex !important; gap:8px; align-items:center; margin-top:8px; font-size:13px; }
+  .cr-check input { width:auto; }
+  .cr-submit { display:flex; align-items:center; gap:14px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:14px 18px; margin-bottom:10px; flex-wrap:wrap; }
+  .cr-summary { flex:1; min-width:240px; }
+  .cr-summary-main { font-size:13.5px; font-weight:600; color:var(--ink); }
+  button.primary.cr-submit-btn { padding:11px 22px; font-size:14px; font-weight:600; }
+  .cr-submit-btn:disabled { opacity:.6; cursor:default; }
+  @media (max-width:720px){ .cr-kind, .cr-grid, .cr-grid3 { grid-template-columns:1fr; } .cr-span2 { grid-column:auto; } }
   @media print {
     .sidebar, .topbar, .no-print { display:none !important; }
     .main-area { margin-left:0 !important; }
@@ -119,9 +205,10 @@ async function main() {
     </div>`).join("");
   // 常规流程:教师登录落到「我的任务」(任务视角进入阅卷);管理端落考试列表
   showTab(OG.is("admin", "leader") ? "exams" : "tasks");
-  // 外页深链回详情(复核页「← 考试详情」/ grader 返回):#exam-{id}
+  // 外页深链:#exam-{id} 回详情(复核页/grader 返回);#create 直达新建考试(设计器页「去新建考试」)
   const hm = location.hash.match(/^#exam-([0-9a-zA-Z]+)$/);
   if (hm) openExam(hm[1]);
+  else if (location.hash === "#create") showTab("create");
   // 首登强制改密(P2):未改初始密码前锁住其它功能
   if (OG.me.mustChangePassword) enforcePasswordChange();
 }
@@ -313,7 +400,11 @@ async function loadExams() {
       <button class="primary" onclick="showTab('create')">+ 新建考试</button>
     </div>
     <div id="examTableBox"></div>`;
-  box.innerHTML = exams.length ? html + "</div>" : `<div class="panel"><div class="empty"><div class="pic">🗂️</div>当前暂无考试~ 点右上「+ 新建考试」开始:建考(建档)→ 发卡 → 考后回详情传扫描件</div></div>`;
+  box.innerHTML = exams.length ? html + "</div>" : `<div class="panel"><div class="empty"><div class="pic">🗂️</div>还没有考试,三步就能创建:<br>确认答题卡(可选)→ 填写考试信息与班级 → 参考答案(也可留空)<br>
+    <div style="margin-top:14px;display:flex;gap:10px;justify-content:center;flex-wrap:wrap">
+      <button class="primary" onclick="showTab('create')">+ 新建考试</button>
+      <a class="cr-linkbtn" href="/" target="_blank">先去设计器出卡 ↗</a>
+    </div></div></div>`;
   if (exams.length) {
     restoreExamFilters(); // 刷新/换页回来保持上次的筛选(C-4:此前每次重置成"全部")
     renderExamTable();
@@ -361,7 +452,7 @@ function renderExamTable() {
     if (e.appeals) badges.push(`<span class="pill off" title="待处理的学生复核申请">复核 ${e.appeals}</span>`);
     if (e.flagged) badges.push(`<span class="pill" style="background:#fff3cd;color:#9a3412" title="⚑ 待复核切片">⚑ ${e.flagged}</span>`);
     const whenTxt = e.examDate ? `<b>${e.examDate}</b>` : e.createdAt;
-    html += `<tr><td><a href="#" onclick="openExam('${e.id}');return false" title="打开考试详情">${e.id}</a></td><td>${whenTxt}</td><td>${metaTxt(e) || "-"}</td><td>${OG.esc(e.createdBy || "-")}</td>
+    html += `<tr><td><a href="#" onclick="openExam('${e.id}');return false" title="打开考试详情">${OG.esc(e.name || e.id)}</a>${e.name ? `<div class="hint">${e.id}</div>` : ""}</td><td>${whenTxt}</td><td>${metaTxt(e) || "-"}</td><td>${OG.esc(e.createdBy || "-")}</td>
       <td>${OG.esc(e.subject || "-")}</td><td>${e.students}${e.expected ? "/" + e.expected : ""}</td><td>客观 ${e.objective} + 主观 ${e.subjective}</td>
       <td>${stagePill(e)}${badges.length ? "<br>" + badges.join(" ") : ""}</td>
       <td style="display:flex;gap:12px;flex-wrap:wrap;align-items:center">
@@ -423,7 +514,7 @@ function renderExamHub(d) {
   let html = `<div class="panel">
     <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px">
       <a href="#" onclick="showTab('exams');return false">← 考试列表</a>
-      <b style="font-size:16px">考试 ${d.id}</b>
+      <b style="font-size:16px">${OG.esc(d.name || ("考试 " + d.id))}</b>${d.name ? `<span class="hint" title="考试编号">${d.id}</span>` : ""}
       ${stagePill({ stage: st.stage, stageLabel: st.label, expected: st.expected, ungraded: st.ungraded, total: st.total, warnings: st.warnings })}
       <span class="hint">${d.createdAt} · 建卷 ${d.createdBy || "-"}${d.subject ? " · " + d.subject : ""}${d.examType ? " · " + d.examType : ""}${d.term ? " · " + d.term : ""}</span>
       <span style="flex:1"></span>
@@ -445,6 +536,7 @@ function renderExamHub(d) {
   // —— 考试信息(元数据:日期/学期/类型/分组/匿名阅卷;可编辑者展开) ——
   html += `<div class="group-title" style="margin-top:16px">考试信息</div>
     <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px">
+      <label>名称 <input id="metaName" value="${OG.esc(d.name || "")}" placeholder="如 高一数学第一次月考" ${canEdit ? "" : "disabled"} style="width:170px;padding:5px 8px"></label>
       <label>日期 <input id="metaDate" type="date" value="${d.examDate || ""}" ${canEdit ? "" : "disabled"} style="padding:5px 8px"></label>
       <label>学期 <input id="metaTerm" value="${d.term || ""}" placeholder="2026-2027上" ${canEdit ? "" : "disabled"} style="width:110px;padding:5px 8px"></label>
       <label>类型 <select id="metaType" ${canEdit ? "" : "disabled"} style="padding:5px 8px">
@@ -774,6 +866,7 @@ async function saveExamMeta(id) {
   const msg = document.getElementById("metaMsg");
   try {
     await OG.jpost(`/api/v1/exams/${id}/meta`, {
+      name: document.getElementById("metaName").value.trim(),
       examDate: document.getElementById("metaDate").value || "",
       term: document.getElementById("metaTerm").value.trim(),
       examType: document.getElementById("metaType").value,
@@ -1044,107 +1137,201 @@ async function hubSaveKey(id) {
   } catch (e) { msg.innerHTML = `<span class="err">${e.message}</span>`; }
 }
 
-/* —— 新建考试(从设计器页搬到工作台,成为主入口) —— */
+/* —— 新建考试:三步向导(① 确认答题卡 → ② 考试信息 → ③ 参考答案;高级项折叠) —— */
+let createKind = "card";      // card=答题卡考试 | manual=手工录成绩
+let rosterStudents = null;    // 学生账号缓存(按班级选名册)
+let createPicked = new Set(); // 已选班级
+let rosterManual = false;     // 名册由手动粘贴接管(不再随班级勾选联动)
+let schoolGrades = [], schoolClassGroups = [], classViewMode = "grade", classPrefilled = false;
+let termManual = false;       // 学期已手动改过(不再随考试日期自动推算)
+let layoutPreviewSeq = 0, layoutPreviewURL = "", lastLayoutSig = "";
+const SUBJECT_SUGGESTIONS = ["语文", "数学", "英语", "物理", "化学", "生物", "政治", "历史", "地理", "道德与法治", "科学", "信息技术", "体育", "音乐", "美术"];
+
+function localDateStr(d = new Date()) {
+  const p = n => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+// 学期按考试日期自动推算(8 月~次年 1 月 = 上,2~7 月 = 下);高级设置里可手动改
+function autoTermFromDate(dateStr) {
+  if (!dateStr) return "";
+  const d = new Date(dateStr + "T00:00:00");
+  if (isNaN(d.getTime())) return "";
+  const y = d.getFullYear(), m = d.getMonth() + 1;
+  if (m >= 8) return `${y}-${y + 1}上`;
+  if (m === 1) return `${y - 1}-${y}上`;
+  return `${y - 1}-${y}下`;
+}
+
 function loadCreate() {
   const box = document.getElementById("tab-create");
-  if (box.dataset.ready) return; // 表单只渲染一次
+  if (box.dataset.ready) { // 再进本页:没载入版式时补一次设计器最近版式,并刷新汇总
+    if (!((document.getElementById("examLayout") || {}).value || "").trim()) loadLastLayout(true);
+    updateCreateSummary();
+    return;
+  }
   box.dataset.ready = "1";
-  box.innerHTML = `<div class="panel" style="max-width:760px">
-    <div class="group-title">创建考试:版式 → 参考答案 → 名册(可选)。<b>扫描件考后另传</b>(创建即建档,考后到考试详情批量上传)</div>
-    <div style="margin:8px 0;display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:13px">
-      <b>考试类型:</b>
-      <label><input type="radio" name="examkind" value="card" checked onchange="toggleExamKind()"> 答题卡扫描阅卷</label>
-      <label><input type="radio" name="examkind" value="manual" onchange="toggleExamKind()"> 手工成绩科目(体育/实验/听力等,免版式直录分数)</label>
-    </div>
-    <div id="cardKindBox">
-    <div style="display:flex;gap:10px;margin-bottom:10px">
-      <button class="secondary" onclick="loadLastLayout()">⇩ 载入设计器最近生成的版式</button>
-      <a class="ghost" style="padding:6px 12px;border:1px solid var(--line);border-radius:8px;font-size:13px" href="/" target="_blank">打开设计器出卡 ↗</a>
-    </div>
-    <label>版式 JSON(设计器自动带出,一般无需手改)
-      <textarea id="examLayout" rows="6" placeholder='{"version":2, ...}' style="font-family:monospace;font-size:12px"></textarea>
-    </label>
-    <div id="layoutSummary" class="hint" style="background:var(--bg);border-radius:8px;padding:8px 12px"></div>
-    <div>
-      <div style="display:flex;gap:10px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
-        <b style="font-size:13px">客观题参考答案(按题号逐格填写)</b>
-        <input id="keyQuick" placeholder="或把整串答案粘进来,如 ABCDABT..." style="width:220px;padding:5px 8px;font-size:13px">
-        <button class="ghost" onclick="quickFillKey()">快速填入</button>
-        <button class="ghost" onclick="bankFillKey()">从题库带出</button>
-        <span class="hint" id="keyFilled"></span>
+  box.innerHTML = `<div class="cr-wrap">
+    <div class="cr-top">
+      <div>
+        <div class="cr-h1">新建考试</div>
+        <div class="hint">按步骤填写即可。扫描件考后上传,参考答案也可先留空、考后补录。</div>
       </div>
-      <div id="keyGrid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:5px"></div>
-      <p class="hint" style="margin:6px 0 0">判断题填 T(对)/ F(错);多选题连写如 AC;题库选题的答案点「从题库带出」自动填好。</p>
+      <a class="cr-linkbtn" href="#" onclick="showTab('exams');return false">← 返回考试列表</a>
     </div>
-    <details style="margin-top:10px">
-      <summary style="font-size:13px;cursor:pointer"><b>AB 卷(可选)</b> —— 同场两套卡防邻座抄袭:启用后 B 卷自动生成,卡面自动印卷种点,扫描自动分版判读</summary>
-      <label style="margin-top:8px;display:flex;gap:8px;align-items:center;font-size:13px">
-        <input type="checkbox" id="abAuto">
-        启用 AB 卷 —— 自动生成 B 卷(客观题顺序随机打乱,主观题与参考答案不变)
-      </label>
-      <p class="hint" style="margin:6px 0">B 卷与 A 卷题目完全相同、客观题顺序打乱且保证与 A 卷不同;判分按规范题号自动归一,A/B 共用一份参考答案(无需单独录 B 卷答案)。创建后到「考试详情 → 打印 A/B 卷」按名册出个性化卡(卷头二维码含考试短号+卷种+考号)。需要至少 2 道客观题。</p>
-      <details style="margin-left:14px">
-        <summary style="font-size:12px;cursor:pointer" class="hint">高级:自定义 B 卷版式与题序(一般不用;需要指定 B 卷顺序如倒序时才用)</summary>
-        <div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-          <button class="ghost" onclick="loadDesignerB()">⇩ 载入设计器 B 卷版式</button>
-          <span class="hint">设计器「AB 卷助手」生成过 B 卷后,这里一键带出版式与题序对照,零手填。</span>
+
+    <div class="cr-kind" role="group" aria-label="考试类型">
+      <button type="button" class="cr-kind-btn" id="kindCardBtn" aria-pressed="true" onclick="setExamKind('card')">
+        <span class="cr-kind-ico">📝</span>
+        <span class="cr-kind-txt"><b>答题卡考试</b><span>用答题卡作答,扫描后自动判分(常规考试)</span></span>
+      </button>
+      <button type="button" class="cr-kind-btn" id="kindManualBtn" aria-pressed="false" onclick="setExamKind('manual')">
+        <span class="cr-kind-ico">🔢</span>
+        <span class="cr-kind-txt"><b>手工录成绩</b><span>没有答题卡,直接录入分数(体育、实验、听力等)</span></span>
+      </button>
+    </div>
+
+    <section class="cr-step" id="crCardStep">
+      <div class="cr-step-head"><span class="cr-no">1</span><b>确认答题卡</b><span class="cr-step-sub">用设计器最近生成的版式,题型、分值自动带出</span></div>
+      <div id="layoutEmptyBox" class="cr-empty" hidden>
+        <div>🗒️</div>
+        <div>
+          <b>还没有可用的答题卡版式</b>
+          <div class="hint" id="layoutEmptyTip">先到设计器出卡,生成后回到本页会自动带出;也可以粘贴已有版式 JSON。</div>
         </div>
-        <label style="margin-top:8px">B 卷版式 JSON(客观题序可与 A 卷不同;主观题区必须与 A 卷完全一致)
-          <textarea id="examLayout2" rows="4" placeholder='{"version":2, ...}(留空 = 跟随上方「启用 AB 卷」开关)' style="font-family:monospace;font-size:12px"></textarea>
-        </label>
-        <div id="keyGridB" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:5px;margin-top:6px"></div>
-        <p class="hint" style="margin:6px 0">B 卷答案按 <b>B 卡面题号</b> 逐格填,<b>留空 = 自动与 A 卷答案同步</b>(AB 卷只打乱题序,两卷共用同一份参考答案)。建考成功后到「考试详情 → 打印 A/B 卷」按名册出个性化卡。</p>
-        <label>题序对照(B 卡面第 1、2、3…题分别是 A 卷的第几题,逗号分隔;B 与 A 同序可留空)
-          <input id="examOrder2" placeholder="如 3,1,4,2" style="font-family:monospace">
-        </label>
-      </details>
-    </details>
-    </div>
-    <div id="manualKindBox" hidden>
-      <label>满分(该科直录分数的卷面满分,如 体育 100 / 实验操作 10)
-        <input id="manualFull" type="number" value="100" min="1" step="0.5" style="max-width:140px">
-      </label>
-      <p class="hint" style="margin:6px 0">创建后每位名册学生生成一张待录入卷,到「考试详情 → 成绩录入」逐格打分或整表粘贴;统计/趋势/年级总表与扫描科目同口径。</p>
-    </div>
-    <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;margin-top:8px">
-      <label>学科(教师按学科过滤考试)
-        <input id="examSubject" placeholder="数学">
-      </label>
-      <label>考试日期
-        <input id="examDate" type="date">
-      </label>
-      <label>考试类型
-        <select id="examType"><option value="">(未设)</option><option>周测</option><option>月考</option><option>单元</option><option>期中</option><option>期末</option><option>模拟</option><option>其他</option></select>
-      </label>
-      <label>学期(如 2026-2027上)
-        <input id="examTerm" placeholder="2026-2027上">
-      </label>
-      <label>同场分组(同一次考试的多科填同一标签,聚合出年级总表)
-        <input id="examGroup" placeholder="如 2026期中">
-      </label>
-      <label>场次(同日同场次跨考试的监考冲突检测;选项来自全校场次表)
-        <select id="examSession"></select>
-      </label>
-      <label>二值化方式
-        <select id="threshold"><option value="otsu">全局 Otsu(常规扫描)</option><option value="adaptive">局部自适应(阴影/翻拍)</option></select>
-      </label>
-      <label>卡纸形态
-        <select id="impose"><option value="0">普通单卡(A4 一卡)</option><option value="2">拼版两拼(A3 横放印 2 份卡)</option></select>
-      </label>
-    </div>
-    <p class="hint" id="imposeHint" hidden style="margin:4px 0 0">⚠ 拼版:一张 A3 横放印左右两份完整 A4 卡(设计器可出 A3 两拼母版),扫描上传后自动按角标切分,每半张 = 一份卷;名册奇数时末张右半空白自动跳过。多页版式不支持拼版。</p>
-    <label>学生名册(可选;用于异常卷考号推荐、缺扫名单与班级统计;手工成绩科目必填)
-      <div style="display:flex;gap:8px;align-items:center;margin:4px 0 6px;flex-wrap:wrap">
-        <button class="ghost" onclick="toggleRosterPicker()">从班级选名册(学生账号带出)</button>
-        <span class="hint">或手填 JSON / CSV「考号,姓名,班级」(走班多班用 班A|班B)</span>
+        <div class="cr-empty-actions">
+          <a class="cr-linkbtn primary" href="/" target="_blank">去设计器制作答题卡 ↗</a>
+          <button type="button" class="secondary" onclick="loadLastLayout()">⇩ 载入最近生成的版式</button>
+          <button type="button" class="ghost" onclick="openLayoutEdit()">粘贴已有版式 JSON</button>
+        </div>
       </div>
-      <div id="rosterPicker" hidden style="background:var(--bg);border-radius:8px;padding:10px 12px;margin-bottom:6px"></div>
-      <textarea id="examRoster" rows="3" placeholder='[{"reg":"20250001","name":"李雷","classes":["三年二班","物理走班A"]}] 或 20250001,李雷,三年二班|物理走班A'></textarea>
-    </label>
-    <label id="examImagesLabel">整卷扫描件(可选;现在不传=先建档,考后到「考试详情 → 扫描上传」续传,支持多页 PDF)
-      <input id="examImages" type="file" accept="image/png,image/jpeg,application/pdf" multiple>
-    </label>
-    <button class="primary" id="createExamBtn" style="margin-top:12px">创建考试</button>
+      <div id="layoutLoadedBox" hidden>
+        <div class="cr-card-row">
+          <div class="cr-preview" id="layoutPreviewBox" hidden><img id="layoutPreviewImg" alt="答题卡预览"></div>
+          <div class="cr-layout-info">
+            <div id="layoutSummary"></div>
+            <div class="cr-layout-actions">
+              <button type="button" class="ghost" onclick="loadLastLayout()">⇩ 重新载入最近版式</button>
+              <a class="cr-linkbtn" href="/" target="_blank">打开设计器修改 ↗</a>
+              <button type="button" class="ghost" onclick="toggleLayoutEdit()">查看/编辑版式 JSON</button>
+            </div>
+            <div class="hint" id="layoutMsg" style="margin-top:6px"></div>
+          </div>
+        </div>
+      </div>
+      <div id="layoutEditBox" hidden style="margin-top:10px">
+        <label>版式 JSON(一般不用手改;设计器生成或粘贴已有版式)
+          <textarea id="examLayout" rows="5" placeholder='{"version":2, ...}' style="font-family:monospace;font-size:12px"></textarea>
+        </label>
+      </div>
+    </section>
+
+    <section class="cr-step">
+      <div class="cr-step-head"><span class="cr-no" id="crInfoNo">2</span><b>填写考试信息</b><span class="cr-step-sub">考试名称、学科和参加范围</span></div>
+      <div class="cr-grid">
+        <label class="cr-span2">考试名称 <span class="hint">(选填;留空则显示「学科 · 类型 · 日期」)</span>
+          <input id="examName" maxlength="60" placeholder="如:高一数学第一次月考" oninput="updateCreateSummary()">
+        </label>
+        <label>学科 *
+          <input id="examSubject" list="subjectList" placeholder="如 数学" oninput="saveExamPrefs()">
+          <datalist id="subjectList">${SUBJECT_SUGGESTIONS.map(s => `<option value="${s}">`).join("")}</datalist>
+        </label>
+        <label>考试类型
+          <select id="examType" onchange="saveExamPrefs()">
+            <option value="">(不设)</option><option>周测</option><option>月考</option><option>单元</option><option>期中</option><option>期末</option><option>模拟</option><option>其他</option>
+          </select>
+        </label>
+        <label>考试日期
+          <input id="examDate" type="date" onchange="syncTermFromDate(); updateCreateSummary()">
+        </label>
+        <label id="manualFullLabel" hidden>满分 *
+          <input id="manualFull" type="number" value="100" min="1" step="0.5" oninput="updateCreateSummary()">
+        </label>
+      </div>
+      <div class="cr-field">
+        <div class="cr-label">参加班级 <span class="hint" id="rosterPickSum">读取班级…</span></div>
+        <div id="classViewBar" class="cr-viewbar" hidden></div>
+        <div id="rosterClassChips" class="cr-classgroups"><span class="hint">读取学生账号…</span></div>
+        <details id="manualRosterDetails" class="cr-roster-manual">
+          <summary class="hint">没有学生账号 / 需要贴名单?手动填写名册</summary>
+          <p class="hint" style="margin:6px 0">每行一名学生:「考号,姓名,班级」;走班多班用 | 分隔,或直接粘贴 JSON 数组。</p>
+          <textarea id="examRoster" rows="3" oninput="onManualRosterInput()" placeholder="20250001,李雷,三年二班"></textarea>
+        </details>
+      </div>
+      <p class="hint" id="termAutoHint" style="margin-top:8px"></p>
+    </section>
+
+    <section class="cr-step" id="crKeyStep">
+      <div class="cr-step-head"><span class="cr-no">3</span><b>客观题参考答案</b><span class="cr-step-sub">可留空,考后到考试详情里补录也来得及</span></div>
+      <div id="keyWaitHint" class="hint">先在 ① 确认答题卡载入版式,这里会自动出现答案填写区。</div>
+      <div id="keyNoObj" class="hint" hidden>本卷没有客观题,无需填写参考答案。</div>
+      <div id="keyPanel" hidden>
+        <div class="cr-key-quick">
+          <input id="keyQuick" placeholder="把整串答案连写粘贴进来,如 ABCDABT..." onpaste="setTimeout(()=>quickFillKey(),0)" onkeydown="if(event.key==='Enter'){event.preventDefault();quickFillKey()}">
+          <button type="button" class="secondary" onclick="quickFillKey()">填入</button>
+          <button type="button" class="ghost" id="bankFillBtn" onclick="bankFillKey()" hidden>从题库带出</button>
+        </div>
+        <p class="hint" style="margin:6px 0 0">判断题填 T(对)/F(错),多选题连写如 AC;答案之后要改,可到「考试详情 → 参考答案」修正并自动重统。</p>
+        <div id="keyPreview" class="cr-key-preview" hidden></div>
+        <details id="keyDetails">
+          <summary>逐题核对 / 修改 <span id="keyFilled" class="hint"></span></summary>
+          <div id="keyGrid" class="cr-keygrid"></div>
+        </details>
+        <div id="crKeyMsg" class="hint" style="margin-top:4px"></div>
+      </div>
+    </section>
+
+    <details class="cr-adv" id="crAdv">
+      <summary><b>高级设置</b><span class="hint">一般不用展开:学期 · 同场分组 · 场次 · AB 卷 · 拼版 · 识别方式 · 直接上传扫描件</span></summary>
+      <div class="cr-adv-body">
+        <div class="cr-grid3">
+          <label>学期 <input id="examTerm" placeholder="2026-2027上" oninput="onTermManualInput()"></label>
+          <label>同场分组(多科同一次考试填同一标签) <input id="examGroup" placeholder="如 2026期中"></label>
+          <label title="场次来自全校场次表;同日同场次不同考试指派同一监考会被标红">场次 <select id="examSession"></select></label>
+        </div>
+        <div id="cardAdvBox">
+          <div class="cr-grid3">
+            <label>二值化方式
+              <select id="threshold"><option value="otsu">全局 Otsu(常规扫描)</option><option value="adaptive">局部自适应(阴影/翻拍)</option></select>
+            </label>
+            <label>卡纸形态
+              <select id="impose"><option value="0">普通单卡(A4 一卡)</option><option value="2">拼版两拼(A3 横放印 2 份)</option></select>
+            </label>
+            <label id="examImagesLabel">整卷扫描件(可留空,考后再传)
+              <input id="examImages" type="file" accept="image/png,image/jpeg,application/pdf" multiple>
+            </label>
+          </div>
+          <p class="hint" id="imposeHint" hidden style="margin:6px 0 0">⚠ 拼版:一张 A3 横放印左右两份 A4 卡(设计器可出 A3 两拼母版),扫描上传后自动按角标切分;名册奇数时末张右半空白自动跳过。多页版式不支持拼版。</p>
+          <details class="cr-ab">
+            <summary><b>AB 卷</b> <span class="hint">同场两套卡防邻座抄袭:自动生成 B 卷,两卷共用一份参考答案</span></summary>
+            <label class="cr-check"><input type="checkbox" id="abAuto"> 启用 AB 卷(客观题顺序随机打乱,主观题不变;需至少 2 道客观题)</label>
+            <p class="hint" style="margin:6px 0">创建后到「考试详情 → 打印 A/B 卷」按名册出个性化卡(卷头含考试短号+卷种+考号),扫描自动分版判读。</p>
+            <details style="margin-left:14px">
+              <summary class="hint" style="cursor:pointer">高级:自定义 B 卷版式与题序(一般不用)</summary>
+              <div class="cr-layout-actions" style="margin-top:8px">
+                <button type="button" class="ghost" onclick="loadDesignerB()">⇩ 载入设计器 B 卷版式</button>
+                <span class="hint">设计器「AB 卷助手」生成过 B 卷后,这里一键带出。</span>
+              </div>
+              <label style="margin-top:8px">B 卷版式 JSON(客观题序可与 A 卷不同;留空 = 跟随上方「启用 AB 卷」开关)
+                <textarea id="examLayout2" rows="3" placeholder='{"version":2, ...}' style="font-family:monospace;font-size:12px"></textarea>
+              </label>
+              <div id="keyGridB" class="cr-keygrid"></div>
+              <p class="hint" style="margin:6px 0">B 卷答案留空 = 自动与 A 卷答案同步(AB 卷只打乱题序,共用一份参考答案)。</p>
+              <label>题序对照(B 卡面第 1、2、3…题分别是 A 卷第几题,逗号分隔;与 A 同序可留空)
+                <input id="examOrder2" placeholder="如 3,1,4,2" style="font-family:monospace">
+              </label>
+            </details>
+          </details>
+        </div>
+      </div>
+    </details>
+
+    <div class="cr-submit">
+      <div class="cr-summary">
+        <div id="createSummary" class="cr-summary-main"></div>
+        <div id="createHint" class="hint"></div>
+      </div>
+      <button class="primary cr-submit-btn" id="createExamBtn" onclick="submitCreateExam()">创建考试 →</button>
+    </div>
     <div class="err" id="examMsg" style="margin-top:8px"></div>
   </div>`;
   document.getElementById("createExamBtn").onclick = submitCreateExam;
@@ -1162,35 +1349,107 @@ function loadCreate() {
     h2 = setTimeout(renderKeyGridB, 400);
   });
   renderKeyGridB();
-  loadLastLayout(); // 进入页面即尝试载入设计器最近版式
+  // 连续建多科考试不用重填:记住上次的学科与类型(考试日期默认今天)
+  try {
+    const s = localStorage.getItem("og.lastExamSubject") || "";
+    if (s) document.getElementById("examSubject").value = s;
+    const t = localStorage.getItem("og.lastExamType");
+    if (t) document.getElementById("examType").value = t;
+  } catch (_) { /* 忽略坏数据 */ }
+  document.getElementById("examDate").value = localDateStr();
+  syncTermFromDate();
+  if (!loadLastLayout(true)) renderLayoutMeta();
+  initClassPicker();
+  setExamKind("card");
+  // 从设计器标签页切回来:还没有版式就自动带出刚生成的最近版式
+  window.addEventListener("focus", () => {
+    const ta = document.getElementById("examLayout");
+    if (!box.hidden && ta && !ta.value.trim()) loadLastLayout(true);
+  });
 }
 
-// loadDesignerB 载入设计器「AB 卷助手」生成的 B 卷(og.lastLayoutAB = {a,b,order}):
-// 一键填 B 版式 + 题序对照,答案格子按 B 版式重出(留空 = 建考时与 A 卷答案自动同步)。
-function loadDesignerB() {
-  const box = document.getElementById("examMsg");
-  const raw = localStorage.getItem("og.lastLayoutAB");
-  if (!raw) { box.className = "err"; box.textContent = "设计器还没有生成过 B 卷:到「设计器 → AB 卷助手」生成一次(打乱/倒序)。"; return; }
-  let p;
-  try { p = JSON.parse(raw); } catch (e) { box.className = "err"; box.textContent = "og.lastLayoutAB 无法解析,请到设计器重新生成 B 卷。"; return; }
-  if (!p || !p.b || !Array.isArray(p.order)) { box.className = "err"; box.textContent = "设计器 B 卷数据不完整,请到设计器重新生成。"; return; }
-  document.getElementById("examLayout2").value = JSON.stringify(p.b);
-  document.getElementById("examOrder2").value = p.order.join(",");
-  renderKeyGridB();
-  box.className = "hint";
-  box.textContent = `已载入设计器 B 卷版式(题序对照 ${p.order.join(",")});B 卷答案留空即建考时与 A 卷自动同步。`;
+// 考试类型切换:答题卡考试 ↔ 手工录成绩(免版式)
+function setExamKind(kind) {
+  createKind = kind === "manual" ? "manual" : "card";
+  const manual = createKind === "manual";
+  const cardBtn = document.getElementById("kindCardBtn"), manualBtn = document.getElementById("kindManualBtn");
+  if (cardBtn) { cardBtn.classList.toggle("active", !manual); cardBtn.setAttribute("aria-pressed", String(!manual)); }
+  if (manualBtn) { manualBtn.classList.toggle("active", manual); manualBtn.setAttribute("aria-pressed", String(manual)); }
+  ["crCardStep", "crKeyStep"].forEach(id => { const el = document.getElementById(id); if (el) el.hidden = manual; });
+  const fullLabel = document.getElementById("manualFullLabel");
+  if (fullLabel) fullLabel.hidden = !manual;
+  const adv = document.getElementById("cardAdvBox");
+  if (adv) adv.hidden = manual;
+  const no = document.getElementById("crInfoNo");
+  if (no) no.textContent = manual ? "1" : "2";
+  const btn = document.getElementById("createExamBtn");
+  if (btn && !btn.disabled) btn.textContent = manual ? "创建考试并开始录分 →" : "创建考试 →";
+  updateCreateSummary();
 }
 
-function loadLastLayout() {  const saved = localStorage.getItem("og.lastLayout");
-  const box = document.getElementById("examMsg");
-  box.className = "err";
-  if (!saved) { box.textContent = "设计器还没有生成过版式:先点「打开设计器出卡」生成一次。"; return; }
+// 记住上次的学科/考试类型(下次建考自动预填)
+function saveExamPrefs() {
+  try {
+    const s = ((document.getElementById("examSubject") || {}).value || "").trim();
+    const t = (document.getElementById("examType") || {}).value || "";
+    if (s) localStorage.setItem("og.lastExamSubject", s);
+    localStorage.setItem("og.lastExamType", t);
+  } catch (_) { /* localStorage 不可用不影响建考 */ }
+  updateCreateSummary();
+}
+
+// 学期随考试日期自动推算;高级设置里手动改过后不再覆盖
+function syncTermFromDate() {
+  const date = ((document.getElementById("examDate") || {}).value || "").trim();
+  const termInput = document.getElementById("examTerm");
+  const hint = document.getElementById("termAutoHint");
+  if (termInput && !termManual) termInput.value = autoTermFromDate(date);
+  if (hint) {
+    const t = termInput ? termInput.value.trim() : "";
+    hint.textContent = t ? `学期记为「${t}」${termManual ? "(高级设置里手动指定)" : "(按考试日期自动推算,可在高级设置修改)"}` : "";
+  }
+}
+function onTermManualInput() {
+  termManual = true;
+  syncTermFromDate();
+}
+
+// —— 答题卡版式:自动载入设计器最近版式 + 缩略图预览 + 人话摘要 ——
+function layoutFromTextarea() {
+  const raw = (document.getElementById("examLayout") || {}).value || "";
+  if (!raw.trim()) return { layout: null, err: "" };
+  try {
+    const l = JSON.parse(raw);
+    if (!l || (!l.questions && !l.subjectives)) return { layout: null, err: "版式里没有题目" };
+    return { layout: l, err: "" };
+  } catch (e) { return { layout: null, err: "版式 JSON 无法解析:" + e.message }; }
+}
+
+function setLayoutEmptyTip(errText) {
+  const tip = document.getElementById("layoutEmptyTip");
+  if (!tip) return;
+  tip.className = errText ? "err" : "hint";
+  tip.textContent = errText || "先到设计器出卡,生成后回到本页会自动带出;也可以粘贴已有版式 JSON。";
+}
+
+function loadLastLayout(soft) {
+  const saved = localStorage.getItem("og.lastLayout");
+  const msg = document.getElementById("layoutMsg");
+  const emptyBox = document.getElementById("layoutEmptyBox");
+  const loadedBox = document.getElementById("layoutLoadedBox");
+  if (!saved) {
+    if (soft) return false; // 进入页面时的静默尝试:没有就保持空态
+    if (emptyBox) emptyBox.hidden = false;
+    if (loadedBox) loadedBox.hidden = true;
+    setLayoutEmptyTip("设计器还没有生成过版式:先点「去设计器制作答题卡」生成一次,再回来。");
+    return false;
+  }
+  setLayoutEmptyTip("");
   document.getElementById("examLayout").value = saved;
-  box.className = "hint";
-  box.textContent = "已载入设计器最近生成的版式。";
+  if (msg) { msg.className = "hint"; msg.textContent = "已载入设计器最近生成的版式。"; }
   renderLayoutMeta();
   // 设计器若已生成过答案(题库带出/手填),一并带出 —— 建考零手填。
-  // 配对校验(C-3):答案数组必须与版式指纹、客观题数都对得上才自动填入 ——
+  // 配对校验:答案数组必须与版式指纹、客观题数都对得上才自动填入 ——
   // 版式改过之后,旧答案按下标静默套进新题序会让全班按错答案判分。
   const savedKey = localStorage.getItem("og.lastKey");
   if (savedKey) {
@@ -1205,96 +1464,113 @@ function loadLastLayout() {  const saved = localStorage.getItem("og.lastLayout")
         if (sigOK && nOK) {
           let used = 0;
           arr.forEach((v, i) => { if (cells[i] && v) { cells[i].value = v; used++; } });
-          if (used) box.textContent = `已载入设计器最近版式与 ${used} 题参考答案。`;
-        } else {
-          box.className = "hint";
-          box.textContent = "已载入设计器最近版式;但它保存的参考答案与当前版式不匹配(版式已变更),请按新版式重新录入答案。";
+          if (used && msg) { msg.className = "hint"; msg.textContent = `已载入设计器最近生成的版式与 ${used} 题参考答案。`; }
+          keyFilledCount();
+        } else if (msg) {
+          msg.className = "hint";
+          msg.textContent = "已载入设计器最近版式;但它保存的参考答案与当前版式不匹配(版式已变更),请重新粘贴答案。";
         }
-        keyFilledCount();
       }
     } catch (_) { /* 忽略坏数据 */ }
   }
+  return true;
 }
 
-// 从班级选名册:学生账号按班级汇总,勾选即生成 CSV 名册(常规流程"选班级带出名单")
-let rosterStudents = null;
-async function toggleRosterPicker() {
-  const panel = document.getElementById("rosterPicker");
-  if (!panel.hidden) { panel.hidden = true; return; }
-  panel.hidden = false;
-  if (!rosterStudents) {
-    panel.innerHTML = `<span class="hint">读取学生账号…</span>`;
-    try { rosterStudents = await OG.jget("/api/v1/students"); }
-    catch (e) { panel.innerHTML = `<span class="err">${e.message}</span>`; return; }
-  }
-  if (!rosterStudents.length) { panel.innerHTML = `<span class="hint">还没有学生账号 —— 让管理员在「用户管理」导入学生后再来。</span>`; return; }
-  const byClass = {};
-  for (const s of rosterStudents) for (const c of (s.classes || []).length ? s.classes : ["(未分班)"]) {
-    (byClass[c] = byClass[c] || []).push(s);
-  }
-  const classes = Object.keys(byClass).sort();
-  panel.innerHTML = `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
-      ${classes.map(c => `<label style="display:flex;gap:4px;align-items:center;font-size:13px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:3px 10px">
-        <input type="checkbox" value="${c}" onchange="rosterPickSum()"> ${c}(${byClass[c].length})</label>`).join("")}
-    </div>
-    <div><span class="hint" id="rosterPickSum">勾选要参加考试的班级</span>
-    <button class="ghost" style="margin-left:8px" onclick="rosterPickApply()">生成名册填入</button></div>`;
+function toggleLayoutEdit() {
+  const box = document.getElementById("layoutEditBox");
+  if (!box) return;
+  box.hidden = !box.hidden;
+  if (!box.hidden) document.getElementById("examLayout")?.focus();
 }
-// inPickedClass 列表/汇总/生成名册共用的分组判断:无班级学生归入「未分班」组,
-// 勾选「未分班」时三者口径一致(此前列表显示 N 人、汇总/生成却是 0 人,评审 teacher.html:1247)
-function inPickedClass(s, picked) {
-  const cls = s.classes || [];
-  if (cls.length) return cls.some(c => picked.includes(c));
-  return picked.includes("(未分班)");
-}
-function rosterPickSum() {
-  const picked = [...document.querySelectorAll("#rosterPicker input:checked")].map(i => i.value);
-  const sum = document.getElementById("rosterPickSum");
-  if (!picked.length) { sum.textContent = "勾选要参加考试的班级"; return; }
-  const n = rosterStudents.filter(s => inPickedClass(s, picked)).length;
-  sum.textContent = `已选 ${picked.length} 个班,共 ${n} 名学生`;
-}
-function rosterPickApply() {
-  const picked = [...document.querySelectorAll("#rosterPicker input:checked")].map(i => i.value);
-  if (!picked.length) return;
-  const rows = rosterStudents
-    .filter(s => inPickedClass(s, picked)) // 无班级学生保留真实空班级字段
-    .map(s => [s.reg, s.name || "", (s.classes || []).join("|")].join(","));
-  document.getElementById("examRoster").value = rows.join("\n");
+function openLayoutEdit() {
+  const box = document.getElementById("layoutEditBox");
+  if (!box) return;
+  box.hidden = false;
+  document.getElementById("examLayout")?.focus();
 }
 
-// 解析当前版式(失败返回 null 并提示)
-function parseLayoutQuiet() {
-  try {
-    const l = JSON.parse(document.getElementById("examLayout").value);
-    if (!l || (!l.questions && !l.subjectives)) throw new Error("版式里没有题目");
-    return l;
-  } catch (e) {
-    const box = document.getElementById("examMsg");
-    box.className = "err";
-    box.textContent = "版式 JSON 无法解析:" + e.message;
-    return null;
-  }
-}
-
-// 版式摘要:教师不必看懂 JSON,只看人话
+// 版式摘要:教师不必看懂 JSON,只看人话标签
 function renderLayoutMeta() {
-  const l = parseLayoutQuiet();
-  if (!l) { document.getElementById("layoutSummary").textContent = ""; return; }
+  const emptyBox = document.getElementById("layoutEmptyBox");
+  const loadedBox = document.getElementById("layoutLoadedBox");
+  const summary = document.getElementById("layoutSummary");
+  const msg = document.getElementById("layoutMsg");
+  const raw = (document.getElementById("examLayout") || {}).value || "";
+  if (!raw.trim()) {
+    if (emptyBox) emptyBox.hidden = false;
+    if (loadedBox) loadedBox.hidden = true;
+    if (summary) summary.innerHTML = "";
+    setLayoutEmptyTip("");
+    setLayoutPreview(null);
+    lastLayoutSig = "";
+    renderKeyGrid();
+    updateCreateSummary();
+    return;
+  }
+  if (emptyBox) emptyBox.hidden = true;
+  if (loadedBox) loadedBox.hidden = false;
+  const { layout: l, err } = layoutFromTextarea();
+  if (!l) {
+    // 暂时无法解析:保留已填答案格子(改对后按原题数还原),不因编辑中途的半成品清空答案
+    if (msg) { msg.className = "err"; msg.textContent = err + "(改对后会自动刷新)"; }
+    if (summary) summary.innerHTML = "";
+    setLayoutPreview(null);
+    updateCreateSummary();
+    return;
+  }
   const qs = l.questions || [], subs = l.subjectives || [];
   const kinds = {};
   for (const q of qs) kinds[q.kind] = (kinds[q.kind] || 0) + 1;
   const kindTxt = Object.entries(kinds).map(([k, n]) => ({ choice: "单选", judge: "判断", multiple: "多选" }[k] || k) + "×" + n).join(" + ") || "无客观题";
-  const subTxt = subs.length ? subs.map(s => ({ fillblank: "填空", subjective: "解答" }[s.kind] || s.kind) + `${s.score || ""}分`).join("、") : "无";
   const objScore = qs.reduce((a, q) => a + (+q.score || 1), 0);
   const subScore = subs.reduce((a, s) => {
     const parts = (s.parts || []).reduce((x, p) => x + (+p.score || 0), 0);
     return a + (parts || +s.score || 0);
   }, 0);
   const regTxt = { fill: "填涂", barcode: "条码", qr: "二维码", "fill+barcode": "填涂+条码", "fill+qr": "填涂+二维码" }[l.regMode || "fill"] || l.regMode;
-  document.getElementById("layoutSummary").innerHTML =
-    `卷头 <b>${(l.title || "未命名").replace(/</g, "&lt;")}</b> · 考号 ${l.regDigits || 0} 位(${regTxt}) · 客观 ${qs.length} 题(${kindTxt},${objScore} 分) · 主观 ${subs.length} 题(${subTxt},${subScore} 分) · 卷面合计 <b>${objScore + subScore} 分</b>`;
-  renderKeyGrid();
+  if (summary) summary.innerHTML = `
+    <div class="cr-title">${OG.esc(l.title || "未命名答题卡")}</div>
+    <div class="cr-tags">
+      <span class="cr-tag">考号 ${OG.esc(l.regDigits || 0)} 位 · ${OG.esc(regTxt || "-")}</span>
+      <span class="cr-tag">客观 ${qs.length} 题${qs.length ? `(${OG.esc(kindTxt)})` : ""} · ${objScore} 分</span>
+      <span class="cr-tag">主观 ${subs.length} 题 · ${subScore} 分</span>
+      <span class="cr-tag cr-tag-strong">卷面合计 ${objScore + subScore} 分</span>
+    </div>`;
+  if (msg && msg.classList.contains("err")) { msg.className = "hint"; msg.textContent = ""; }
+  // 版式换成另一张(即使题数相同)时清空旧答案,避免上一张卡的答案被错套到新题序
+  const sig = OG.strHash(JSON.stringify([qs, subs]));
+  const layoutChanged = !!lastLayoutSig && sig !== lastLayoutSig;
+  lastLayoutSig = sig;
+  renderLayoutPreview(l);
+  renderKeyGrid(layoutChanged);
+  const bankBtn = document.getElementById("bankFillBtn");
+  if (bankBtn) bankBtn.hidden = !qs.some(q => q.bankId);
+  updateCreateSummary();
+}
+
+function setLayoutPreview(url) {
+  const img = document.getElementById("layoutPreviewImg");
+  const box = document.getElementById("layoutPreviewBox");
+  if (!img || !box) return;
+  if (url) { img.src = url; box.hidden = false; }
+  else { img.removeAttribute("src"); box.hidden = true; }
+}
+// 服务端渲染版式首屏 PNG 作缩略图:让老师一眼确认"就是这张卡"
+async function renderLayoutPreview(layout) {
+  const seq = ++layoutPreviewSeq;
+  try {
+    const r = await fetch("/api/v1/cards?format=png", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ layout }),
+    });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const blob = await r.blob();
+    if (seq !== layoutPreviewSeq) return; // 已换版式/已卸载:丢弃过期响应
+    if (layoutPreviewURL) URL.revokeObjectURL(layoutPreviewURL);
+    layoutPreviewURL = URL.createObjectURL(blob);
+    setLayoutPreview(layoutPreviewURL);
+  } catch (_) {
+    if (seq === layoutPreviewSeq) setLayoutPreview(null); // 预览失败不影响建考
+  }
 }
 
 // B 卷答案网格:粘贴 B 卷版式后按其客观题数出格子(答案按 B 卡面题号填);
@@ -1336,31 +1612,65 @@ function renderKeyGridB() {
   } catch (e) { /* A 卷版式暂不可解析:跳过推导,不阻塞答案格子 */ }
 }
 
-// 答案逐题网格:按版式客观题自动出格子
-function renderKeyGrid() {
-  const l = parseLayoutQuiet();
-  const grid = document.getElementById("keyGrid");  if (!l) { grid.innerHTML = ""; return; }
-  const qs = l.questions || [];
+// 答案逐题网格:按版式客观题自动出格子(同一张版式重渲染时保留已填值;reset=换版式清空)
+function renderKeyGrid(reset) {
+  const grid = document.getElementById("keyGrid");
+  if (!grid) return;
+  const { layout: l } = layoutFromTextarea();
+  const qs = l ? (l.questions || []) : [];
+  const prev = [...grid.querySelectorAll("input[data-key]")].map(c => c.value);
+  const sameCount = !reset && prev.length === qs.length;
+  if (reset) {
+    const q = document.getElementById("keyQuick");
+    if (q) q.value = "";
+    const km = document.getElementById("crKeyMsg");
+    if (km) { km.className = "hint"; km.textContent = ""; }
+  }
   grid.innerHTML = qs.map((q, i) => {
     const ph = q.kind === "judge" ? "T/F" : q.kind === "multiple" ? "如 AC" : "A~F";
     const tag = q.kind === "judge" ? "判" : q.kind === "multiple" ? "多" : "";
-    return `<label style="font-size:12px;color:var(--text2);display:grid;gap:2px">${i + 1}${tag}
-      <input data-key="${i}" maxlength="4" placeholder="${ph}" style="padding:6px 4px;text-align:center;font-size:14px" oninput="keyFilledCount()"></label>`;
-  }).join("") || `<span class="hint">本版式没有客观题,无需答案。</span>`;
+    return `<label>${i + 1}${tag}<input data-key="${i}" maxlength="4" value="${OG.esc(sameCount ? (prev[i] || "") : "")}" placeholder="${ph}" oninput="keyFilledCount()"></label>`;
+  }).join("");
+  const hasLayout = !!l;
+  const panel = document.getElementById("keyPanel");
+  const noObj = document.getElementById("keyNoObj");
+  const waitHint = document.getElementById("keyWaitHint");
+  if (waitHint) waitHint.hidden = hasLayout;
+  if (panel) panel.hidden = !hasLayout || !qs.length;
+  if (noObj) noObj.hidden = !(hasLayout && !qs.length);
   keyFilledCount();
 }
+
 function keyFilledCount() {
   const cells = [...document.querySelectorAll("#keyGrid input[data-key]")];
   const filled = cells.filter(c => c.value.trim()).length;
-  document.getElementById("keyFilled").textContent = cells.length ? `已填 ${filled}/${cells.length}` : "";
+  const lab = document.getElementById("keyFilled");
+  if (lab) lab.textContent = cells.length ? `已填 ${filled}/${cells.length} 题` : "";
+  const prev = document.getElementById("keyPreview");
+  if (prev) {
+    prev.hidden = !cells.length;
+    prev.innerHTML = cells.map((c, i) => {
+      const v = c.value.trim().toUpperCase();
+      return v ? `<span class="cr-kchip"><i>${i + 1}</i>${OG.esc(v)}</span>` : `<span class="cr-kchip miss"><i>${i + 1}</i>—</span>`;
+    }).join("");
+  }
+  updateCreateSummary();
 }
-// 一串字母快速填入:ABCDABT... 按题序拆格(判断题吃 T/F,其余每格一个字母)
+
+// 一串字母快速填入:ABCDABT... 按题序拆格(判断题吃 T/F,其余每格一个字母);先清空再填
 function quickFillKey() {
-  const l = parseLayoutQuiet();
+  const { layout: l } = layoutFromTextarea();
   if (!l) return;
-  const raw = (document.getElementById("keyQuick").value || "").toUpperCase().replace(/[^A-FTF]/g, "");
+  const msg = document.getElementById("crKeyMsg");
+  const input = document.getElementById("keyQuick");
+  const raw = ((input && input.value) || "").toUpperCase().replace(/[^A-FTF]/g, "");
   const qs = l.questions || [];
   const cells = [...document.querySelectorAll("#keyGrid input[data-key]")];
+  if (!raw) {
+    if (msg) { msg.className = "hint"; msg.textContent = "先把答案连写粘贴进来,如 ABCDABT…"; }
+    return;
+  }
+  cells.forEach(c => { c.value = ""; });
   let pos = 0, used = 0;
   for (let i = 0; i < qs.length && pos < raw.length; i++) {
     if (qs[i].kind === "judge") {
@@ -1372,20 +1682,23 @@ function quickFillKey() {
     }
   }
   keyFilledCount();
-  const box = document.getElementById("examMsg");
-  box.className = used ? "hint" : "err";
-  box.textContent = used ? `快速填入 ${used} 题(判断题按 T/F 识别)。` : "没有识别到可填入的字母。";
+  if (msg) {
+    msg.className = used ? "hint" : "err";
+    msg.textContent = used
+      ? `已填入 ${used}/${cells.length} 题${used < cells.length ? "(其余可留空,考后到考试详情补录)" : " ✓"}`
+      : "没有识别到可填入的答案字母。";
+  }
 }
+
 // 从题库带出:版式题目携带 bankId 时按 id 匹配参考答案
 async function bankFillKey() {
-  const l = parseLayoutQuiet();
+  const { layout: l } = layoutFromTextarea();
   if (!l) return;
+  const msg = document.getElementById("crKeyMsg");
   const qs = l.questions || [];
   const ids = [...new Set(qs.map(q => q.bankId).filter(Boolean))];
   if (!ids.length) {
-    const box = document.getElementById("examMsg");
-    box.className = "err";
-    box.textContent = "版式里的题不是从题库选的(无题库编号),请手填或用快速填入。";
+    if (msg) { msg.className = "hint"; msg.textContent = "这套版式的题不是从题库选的,请用上方快速填入,或留空后到考试详情补录。"; }
     return;
   }
   const bank = await (await fetch("/api/v1/bank")).json();
@@ -1397,44 +1710,321 @@ async function bankFillKey() {
     if (it && it.answer) { cells[i].value = String(it.answer).toUpperCase(); filled++; }
   });
   keyFilledCount();
-  const box = document.getElementById("examMsg");
-  box.className = filled ? "hint" : "err";
-  box.textContent = filled ? `从题库带出 ${filled} 题答案。` : "题库里没有这些题的参考答案。";
+  if (msg) {
+    msg.className = filled ? "hint" : "err";
+    msg.textContent = filled ? `从题库带出 ${filled} 题答案。` : "题库里没有这些题的参考答案。";
+  }
 }
 
-// 考试类型切换:答题卡扫描 vs 手工成绩(免版式)
-function toggleExamKind() {
-  const manual = document.querySelector('input[name=examkind]:checked').value === "manual";
-  document.getElementById("cardKindBox").hidden = manual;
-  document.getElementById("manualKindBox").hidden = !manual;
-  document.getElementById("examImagesLabel").hidden = manual;
-  document.getElementById("threshold").closest("label").style.visibility = manual ? "hidden" : "visible";
-  document.getElementById("impose").closest("label").style.visibility = manual ? "hidden" : "visible";
+// —— 参加班级:按年级(组织架构优先,未配置则按班名推断)/自定义分类分组,点选即生成名册 ——
+let classByClass = {}; // 最近一次渲染的 班级→学生列表(全选本组按它算人数)
+function natClassSort(a, b) { return a.localeCompare(b, "zh-Hans-CN", { numeric: true }); }
+function guessGradeOfClass(cls) {
+  const c = String(cls || "").trim();
+  if (!c) return "";
+  let m = c.match(/^(高[一二三]|初[一二三])/); if (m) return m[1];
+  m = c.match(/^([一二三四五六七八九]年级)/); if (m) return m[1];
+  m = c.match(/^([一二三四五六七八九])年/); if (m) return m[1] + "年级";
+  m = c.match(/^(\d{4})级/); if (m) return m[1] + "级";
+  return "";
+}
+function classCountMap() {
+  const byClass = {};
+  for (const s of (rosterStudents || [])) for (const c of ((s.classes || []).length ? s.classes : ["(未分班)"])) {
+    (byClass[c] = byClass[c] || []).push(s);
+  }
+  return byClass;
+}
+// classGroupsForPicker 按当前视图模式生成分组 [{key, name, classes[]}]:
+// key 是视图内唯一的稳定标识,供「全选本组」按组定位(显示名可能重复:组织架构的"高一"
+// 与按班名推断的"高一"、自定义分类名"未加入分类"与兜底组)。
+function classGroupsForPicker(byClass, mode) {
+  const all = Object.keys(byClass).sort(natClassSort);
+  if (!all.length) return [];
+  const exists = new Set(all);
+  const finish = (groups, prefix) => groups.map((g, i) => ({ key: prefix + i, name: g.name, classes: g.classes }));
+  if (mode === "custom" && schoolClassGroups.length) {
+    // 自定义分类允许交叠:同一个班可在多个分类里出现(如 三年二班 ∈ 数学提升班 ∩ 语文组),
+    // 勾选状态按班级名共享;这里不能跨组去重,否则后面的分类会整个消失。
+    const groups = [], inAny = new Set();
+    for (const g of schoolClassGroups) {
+      const classes = [...new Set((g.classes || []).filter(c => exists.has(c)))];
+      classes.forEach(c => inAny.add(c));
+      if (classes.length) groups.push({ name: g.name || "未命名分类", classes });
+    }
+    const rest = all.filter(c => !inAny.has(c));
+    if (rest.length) groups.push({ name: "未加入分类", classes: rest });
+    return finish(groups, "custom:");
+  }
+  // 按年级:组织架构配置优先;未配置的班级按名称推断年级(同名并入同组);推不出的归「其他班级」
+  const byName = new Map(), order = [], inOfficial = new Set();
+  for (const g of schoolGrades) {
+    const classes = (g.classes || []).filter(c => exists.has(c) && !inOfficial.has(c));
+    if (classes.length) {
+      classes.forEach(c => inOfficial.add(c));
+      order.push(g.name);
+      byName.set(g.name, classes);
+    }
+  }
+  const guessed = new Map(), rest = [];
+  for (const c of all) {
+    if (inOfficial.has(c)) continue;
+    const g = guessGradeOfClass(c);
+    if (g) { if (!guessed.has(g)) guessed.set(g, []); guessed.get(g).push(c); }
+    else rest.push(c);
+  }
+  for (const name of [...guessed.keys()].sort(natClassSort)) {
+    if (byName.has(name)) byName.set(name, byName.get(name).concat(guessed.get(name)));
+    else { byName.set(name, guessed.get(name)); order.push(name); }
+  }
+  const groups = order.map(name => ({ name, classes: [...new Set(byName.get(name))].sort(natClassSort) }));
+  if (rest.length) groups.push({ name: groups.length ? "其他班级" : "全部班级", classes: rest });
+  return finish(groups, "grade:");
+}
+function hasEffectiveClassGroups() {
+  const byClass = classCountMap();
+  return schoolClassGroups.some(g => (g.classes || []).some(c => byClass[c]));
+}
+function renderClassViewBar() {
+  const bar = document.getElementById("classViewBar");
+  if (!bar) return;
+  if (!hasEffectiveClassGroups()) { bar.hidden = true; bar.innerHTML = ""; return; }
+  bar.hidden = false;
+  const tab = (mode, label) => `<button type="button" class="cr-viewtab ${classViewMode === mode ? "on" : ""}" aria-pressed="${classViewMode === mode}" onclick="setClassViewMode('${mode}')">${label}</button>`;
+  bar.innerHTML = `${tab("grade", "按年级")}${tab("custom", "自定义分类")}<span class="hint" style="align-self:center">自定义分类可在「用户管理 → 组织架构」维护</span>`;
+}
+function setClassViewMode(mode) {
+  classViewMode = mode === "custom" && schoolClassGroups.length ? "custom" : "grade";
+  try { localStorage.setItem("og.classViewMode", classViewMode); } catch (_) { /* 忽略 */ }
+  renderClassPicker();
+}
+function renderClassPicker() {
+  const chips = document.getElementById("rosterClassChips");
+  const sum = document.getElementById("rosterPickSum");
+  if (!chips) return;
+  if (!rosterStudents) return;
+  const byClass = classCountMap();
+  classByClass = byClass;
+  const classes = Object.keys(byClass).sort(natClassSort);
+  if (!classes.length) {
+    chips.innerHTML = `<span class="hint">还没有学生账号 —— 请管理员在「用户管理」导入学生,或在下方手动填写名册。</span>`;
+    if (sum) sum.textContent = "";
+    const det = document.getElementById("manualRosterDetails");
+    if (det) det.open = true;
+    renderClassViewBar();
+    return;
+  }
+  if (!classPrefilled) { // 首次进入:按上次建考所选的班级预选(仍存在的;之后不因清空选择而重填)
+    classPrefilled = true;
+    try {
+      const last = JSON.parse(localStorage.getItem("og.lastExamClasses") || "[]");
+      const exists = new Set(classes);
+      for (const c of (Array.isArray(last) ? last : [])) if (exists.has(c)) createPicked.add(c);
+    } catch (_) { /* 忽略坏数据 */ }
+  }
+  renderClassViewBar();
+  const groups = classGroupsForPicker(byClass, classViewMode);
+  chips.innerHTML = groups.map(g => {
+    const nStu = g.classes.reduce((a, c) => a + byClass[c].length, 0);
+    const pickedN = g.classes.filter(c => createPicked.has(c)).length;
+    const allPicked = pickedN === g.classes.length;
+    const chipsHtml = g.classes.map(c => `<button type="button" class="cr-chip${createPicked.has(c) ? " on" : ""}" data-cls="${OG.esc(c)}" aria-pressed="${createPicked.has(c)}" onclick="toggleCreateClass(this)">${OG.esc(c)}<span>${byClass[c].length}人</span></button>`).join("");
+    return `<div class="cr-classgroup">
+      <div class="cr-classgroup-head">
+        <b>${OG.esc(g.name)}</b>
+        <span class="hint">${g.classes.length} 个班 · ${nStu} 人${pickedN ? ` · 已选 ${pickedN} 个班` : ""}</span>
+        <span style="flex:1"></span>
+        <button type="button" class="cr-mini" data-gk="${OG.esc(g.key)}" onclick="toggleGroupClasses(this)">${allPicked ? "取消本组" : "全选本组"}</button>
+      </div>
+      <div class="cr-chips">${chipsHtml}</div>
+    </div>`;
+  }).join("");
+  applyRosterPicks();
+}
+async function initClassPicker() {
+  const chips = document.getElementById("rosterClassChips");
+  const sum = document.getElementById("rosterPickSum");
+  if (!chips) return;
+  if (!rosterStudents) {
+    chips.innerHTML = `<span class="hint">读取学生账号…</span>`;
+    try {
+      const [students, sch] = await Promise.all([
+        OG.jget("/api/v1/students"),
+        OG.jget("/api/v1/school").catch(() => null),
+      ]);
+      rosterStudents = students;
+      if (sch) {
+        schoolGrades = sch.grades || [];
+        schoolClassGroups = sch.classGroups || [];
+      }
+    } catch (e) {
+      rosterStudents = null;
+      if (!chips.isConnected) return;
+      chips.innerHTML = `<span class="hint">读取学生账号失败(${OG.esc(e.message)}),可展开下方手动填写名册。</span>`;
+      if (sum) sum.textContent = "";
+      const det = document.getElementById("manualRosterDetails");
+      if (det) det.open = true;
+      return;
+    }
+  }
+  if (!chips.isConnected) return; // 页面已切走/重渲染
+  try { if (localStorage.getItem("og.classViewMode") === "custom") classViewMode = "custom"; } catch (_) { /* 忽略 */ }
+  if (classViewMode === "custom" && !hasEffectiveClassGroups()) classViewMode = "grade";
+  renderClassPicker();
+}
+
+// inPickedClass 列表/汇总/生成名册共用的分组判断:无班级学生归入「未分班」组,
+// 勾选「未分班」时三者口径一致。
+function inPickedClass(s, picked) {
+  const cls = s.classes || [];
+  if (cls.length) return cls.some(c => picked.includes(c));
+  return picked.includes("(未分班)");
+}
+function toggleCreateClass(btn) {
+  if (!btn) return;
+  const c = btn.dataset.cls;
+  if (createPicked.has(c)) createPicked.delete(c); else createPicked.add(c);
+  rosterManual = false;
+  renderClassPicker();
+}
+// 全选/取消本组:data-gk 记录视图内唯一的组标识(显示名可能重复,不能按名称 find);
+// 班级勾选仍按班级名共享,自定义分类交叠时跨组同步。
+function toggleGroupClasses(btn) {
+  const gk = btn && btn.dataset ? btn.dataset.gk : "";
+  const g = classGroupsForPicker(classByClass, classViewMode).find(x => x.key === gk);
+  if (!g) return;
+  if (g.classes.every(c => createPicked.has(c))) g.classes.forEach(c => createPicked.delete(c));
+  else g.classes.forEach(c => createPicked.add(c));
+  rosterManual = false;
+  renderClassPicker();
+}
+function rosterRows() {
+  const ta = document.getElementById("examRoster");
+  return ((ta && ta.value) || "").split(/\r?\n/).map(x => x.trim()).filter(Boolean);
+}
+function countRosterStudents() {
+  if (!rosterManual && rosterStudents && createPicked.size) {
+    const picked = [...createPicked];
+    return rosterStudents.filter(s => inPickedClass(s, picked)).length;
+  }
+  return rosterRows().length;
+}
+function applyRosterPicks() {
+  const picked = [...createPicked];
+  const ta = document.getElementById("examRoster");
+  const sum = document.getElementById("rosterPickSum");
+  if (!rosterManual && ta) {
+    let rows = [];
+    if (picked.length && rosterStudents) {
+      rows = rosterStudents
+        .filter(s => inPickedClass(s, picked))
+        .map(s => [s.reg, s.name || "", (s.classes || []).join("|")].join(","));
+    }
+    ta.value = rows.join("\n");
+  }
+  if (sum) {
+    if (rosterManual) {
+      const n = rosterRows().length;
+      sum.textContent = n ? `已手动填写 ${n} 行名册` : "点选参加考试的班级(可多选)";
+    } else if (picked.length && rosterStudents) {
+      const n = rosterStudents.filter(s => inPickedClass(s, picked)).length;
+      sum.textContent = `已选 ${picked.length} 个班 · ${n} 名学生(再点可取消)`;
+    } else {
+      sum.textContent = "点选参加考试的班级(可多选)";
+    }
+  }
+  updateCreateSummary();
+}
+function onManualRosterInput() {
+  rosterManual = true;
+  createPicked.clear();
+  renderClassPicker();
+  applyRosterPicks();
+}
+
+// 底部汇总条:创建前一眼核对"将创建什么",缺必填项直接提示
+function updateCreateSummary() {
+  const box = document.getElementById("createSummary");
+  if (!box) return;
+  const val = id => (((document.getElementById(id) || {}).value) || "").trim();
+  const subject = val("examSubject");
+  const name = val("examName");
+  const type = val("examType");
+  const date = val("examDate");
+  const shown = name || [subject, type, date].filter(Boolean).join(" · ") || "未命名考试";
+  const n = countRosterStudents();
+  const missing = [];
+  if (!subject) missing.push("学科");
+  if (createKind === "manual" && !n) missing.push("参加班级");
+  const parts = [shown];
+  if (n) parts.push(`${n} 名学生`);
+  if (createKind === "manual") {
+    parts.push(`满分 ${val("manualFull") || "100"} 分`);
+  } else {
+    const { layout: l } = layoutFromTextarea();
+    if (!l) parts.push("答题卡版式未载入");
+    else {
+      parts.push(`客观 ${(l.questions || []).length} + 主观 ${(l.subjectives || []).length} 题`);
+      const cells = [...document.querySelectorAll("#keyGrid input[data-key]")];
+      if (cells.length) {
+        const filled = cells.filter(c => c.value.trim()).length;
+        if (filled) parts.push(`答案 ${filled}/${cells.length}`);
+      }
+    }
+  }
+  box.textContent = "将创建:" + parts.join(" · ");
+  const hint = document.getElementById("createHint");
+  if (hint) {
+    if (missing.length) hint.textContent = "还需填写:" + missing.join("、");
+    else if (createKind === "card" && !n) hint.textContent = "未选班级也可以创建;选了班级才能生成缺扫名单、按班统计与考场编排。";
+    else hint.textContent = "";
+  }
+}
+
+// loadDesignerB 载入设计器「AB 卷助手」生成的 B 卷(og.lastLayoutAB = {a,b,order}):
+// 一键填 B 版式 + 题序对照,答案格子按 B 版式重出(留空 = 建考时与 A 卷答案自动同步)。
+function loadDesignerB() {
+  const box = document.getElementById("examMsg");
+  const raw = localStorage.getItem("og.lastLayoutAB");
+  if (!raw) { box.className = "err"; box.textContent = "设计器还没有生成过 B 卷:到「设计器 → AB 卷助手」生成一次(打乱/倒序)。"; return; }
+  let p;
+  try { p = JSON.parse(raw); } catch (e) { box.className = "err"; box.textContent = "og.lastLayoutAB 无法解析,请到设计器重新生成 B 卷。"; return; }
+  if (!p || !p.b || !Array.isArray(p.order)) { box.className = "err"; box.textContent = "设计器 B 卷数据不完整,请到设计器重新生成。"; return; }
+  document.getElementById("examLayout2").value = JSON.stringify(p.b);
+  document.getElementById("examOrder2").value = p.order.join(",");
+  renderKeyGridB();
+  box.className = "hint";
+  box.textContent = `已载入设计器 B 卷版式(题序对照 ${p.order.join(",")});B 卷答案留空即建考时与 A 卷自动同步。`;
 }
 
 function appendMetaFields(fd) {
   const g = id => (document.getElementById(id) || {}).value || "";
-  const meta = { examDate: g("examDate").trim(), term: g("examTerm").trim(), examType: g("examType"), examGroup: g("examGroup").trim(), session: g("examSession") };
+  const meta = { name: g("examName").trim(), examDate: g("examDate").trim(), term: g("examTerm").trim(), examType: g("examType"), examGroup: g("examGroup").trim(), session: g("examSession") };
   for (const [k, v] of Object.entries(meta)) if (v) fd.append(k, v);
 }
 
 async function submitCreateExam() {
   const msg = document.getElementById("examMsg");
   msg.className = "err"; msg.textContent = "";
+  const btn = document.getElementById("createExamBtn");
   try {
-    const manual = document.querySelector('input[name=examkind]:checked').value === "manual";
+    const manual = createKind === "manual";
+    const subject = document.getElementById("examSubject").value.trim();
+    if (!subject) throw new Error("请先填写「学科」(第 2 步)");
     const fd = new FormData();
     appendMetaFields(fd);
     const rosterText = document.getElementById("examRoster").value.trim();
-    const subject = document.getElementById("examSubject").value.trim();
-    if (subject) fd.append("subject", subject);
+    fd.append("subject", subject);
     if (rosterText) fd.append("roster", rosterText);
     if (manual) {
-      if (!rosterText) throw new Error("手工成绩科目必须提供学生名册(从班级勾选带出或粘贴 CSV)");
+      if (!rosterText) throw new Error("请先点选参加班级,或在「手动填写名册」里粘贴名单(手工成绩科目必须有名册)");
       fd.append("manual", "1");
       fd.append("full", document.getElementById("manualFull").value || "100");
     } else {
-      const layout = JSON.parse(document.getElementById("examLayout").value);
+      const raw = (document.getElementById("examLayout").value || "").trim();
+      if (!raw) throw new Error("请先在第 1 步载入或粘贴答题卡版式");
+      let layout;
+      try { layout = JSON.parse(raw); } catch (e) { throw new Error("答题卡版式 JSON 无法解析,请检查第 1 步"); }
       const cells = [...document.querySelectorAll("#keyGrid input[data-key]")];
       const key = cells.map(c => c.value.trim().toUpperCase()); // 允许留空:该题不判分,详情页可后补重统
       const files = document.getElementById("examImages").files; // 可选:不传=先建档,考后到详情续传
@@ -1456,15 +2046,30 @@ async function submitCreateExam() {
       }
       for (const f of files) fd.append("images", f);
     }
-    const r = await fetch("/api/v1/exams", { method: "POST", body: fd });
-    const j = await r.json();
-    if (!r.ok) throw new Error(j.error);
+    if (btn) { btn.disabled = true; btn.textContent = "创建中…"; }
+    let r;
+    try { r = await fetch("/api/v1/exams", { method: "POST", body: fd }); }
+    finally {
+      if (btn) { btn.disabled = false; btn.textContent = manual ? "创建考试并开始录分 →" : "创建考试 →"; }
+    }
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || `创建失败(HTTP ${r.status})`);
+    // 记住本次选择:下次建考预填学科/类型/班级;考试名称清空免得下一场带着旧名误提交
+    try {
+      localStorage.setItem("og.lastExamSubject", subject);
+      localStorage.setItem("og.lastExamType", document.getElementById("examType").value || "");
+      if (!rosterManual && createPicked.size) localStorage.setItem("og.lastExamClasses", JSON.stringify([...createPicked]));
+    } catch (_) { /* 忽略 */ }
+    document.getElementById("examName").value = "";
+    updateCreateSummary();
     msg.className = "hint";
     msg.textContent = manual
       ? `手工成绩考试 ${j.id} 已创建(${j.stageLabel}):${j.students} 名学生待录分,满分 ${j.manualFull}。正在打开考试详情…`
       : `考试 ${j.id} 已创建(${j.stageLabel}):${j.students} 卷,客观 ${j.objectiveCount} 题,主观 ${j.subjectiveCount} 题${j.pages > 1 ? `,版式共 ${j.pages} 页` : ""}。正在打开考试详情…`;
     setTimeout(() => openExam(j.id), 600);
-  } catch (e) { msg.textContent = e.message; }
+  } catch (e) {
+    msg.textContent = e.message;
+  }
 }
 
 /* —— 补传扫描已并入「考试详情 → 扫描上传」(内联反馈 + 异常清单闭环) —— */
@@ -1578,7 +2183,8 @@ async function loadMyTasks() {
   catch (e) { box.innerHTML = `<div class="panel"><div class="err">${e.message}</div></div>`; return; }
   if (!items.length) {
     box.innerHTML = `<div class="panel"><div class="empty"><div class="pic">☕️</div>当前没有分配给我的阅卷任务~<br>
-      <span class="hint">任务由管理员/年级组长在「任务分配」里指派;自己建的考试会出现在「我创建的考试」。</span></div></div>`;
+      <span class="hint">任务由管理员/年级组长在「任务分配」里指派;也可以自己新建一场考试。</span>
+      <div style="margin-top:14px"><button class="primary" onclick="showTab('create')">+ 新建考试</button></div></div></div>`;
     return;
   }
   // 进行中的排前面(有剩余的优先),同组按时间倒序
@@ -1587,8 +2193,10 @@ async function loadMyTasks() {
   let totalLeft = 0, totalAll = 0;
   for (const it of items) { totalLeft += it.total - it.graded; totalAll += it.total; }
   let html = `<div class="panel">
-    <div style="display:flex;align-items:center;margin-bottom:10px;gap:10px">
+    <div style="display:flex;align-items:center;margin-bottom:10px;gap:10px;flex-wrap:wrap">
       <b>我的阅卷任务</b><span class="hint">共 ${items.length} 项 · 待评 ${totalLeft} 份(共 ${totalAll})</span>
+      <span style="flex:1"></span>
+      <button class="ghost" onclick="showTab('create')">+ 新建考试</button>
     </div>
     <table><tr><th>考试</th><th>任务</th><th>类型</th><th>截止</th><th>进度</th><th>考试阶段</th><th></th></tr>`;
   const today = new Date().toISOString().slice(0, 10);
@@ -1601,7 +2209,8 @@ async function loadMyTasks() {
     const dueTxt = it.due
       ? `<span ${overdue ? 'style="color:var(--bad);font-weight:700" title="已截止且未评完" class="pill off"' : ""}>${it.due}${overdue ? " 已截止" : ""}</span>`
       : "-";
-    html += `<tr><td><a href="#" onclick="openExam('${it.exam}');return false">${it.exam}</a><div class="hint">${it.createdAt}${it.subject ? " · " + it.subject : ""}</div></td>
+    const itName = OG.esc(it.name || it.exam);
+    html += `<tr><td><a href="#" onclick="openExam('${it.exam}');return false">${itName}</a><div class="hint">${it.name ? it.exam + " · " : ""}${it.createdAt}${it.subject ? " · " + it.subject : ""}</div></td>
       <td>${it.label}</td><td>${kindTxt}</td><td>${dueTxt}</td>
       <td><div class="progress" style="width:110px;display:inline-block;vertical-align:middle"><div style="width:${pctv}%"></div></div> ${it.graded}/${it.total}</td>
       <td><span class="pill ${STAGE_CLASS[it.stage] || "off"}">${it.stageLabel}</span></td>

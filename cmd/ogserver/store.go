@@ -1,7 +1,6 @@
 package main
 
 import (
-	"strconv"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -13,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,24 +28,25 @@ import (
 type Exam struct {
 	ID           string                 `json:"id"`
 	CreatedAt    time.Time              `json:"createdAt"`
-	Layout       card.Layout            `json:"layout"`       // 规范化 v2 版式
-	ObjectiveKey []string               `json:"objectiveKey"` // 客观题参考答案
-	Results      []*omr.Result          `json:"results"`      // 按上传顺序排列;下标+1 = 学生号
-	Grades       map[string]score.Grade `json:"grades"`       // key: score.GradeKey(s, q)
-	Threshold    string                 `json:"threshold"`    // 读卡二值化方式
+	Layout       card.Layout            `json:"layout"`               // 规范化 v2 版式
+	ObjectiveKey []string               `json:"objectiveKey"`         // 客观题参考答案
+	Results      []*omr.Result          `json:"results"`              // 按上传顺序排列;下标+1 = 学生号
+	Grades       map[string]score.Grade `json:"grades"`               // key: score.GradeKey(s, q)
+	Threshold    string                 `json:"threshold"`            // 读卡二值化方式
 	Preprocess   *omr.Preprocess        `json:"preprocess,omitempty"` // 判读前灰度预处理链(中值/伽马/CLAHE)
 	// Imposition 拼版(一卡多人):0=普通单卡;2 = 一张 A3 横放印左右两份 A4 卡,
 	// 上传的扫描件先按角标聚类切分回单卡再判读(omr.SplitImpose)。多页版式不支持(建考 400)。
-	Imposition int              `json:"imposition,omitempty"`
-	Roster     []roster.Student `json:"roster,omitempty"`
-	Assignments  map[string]string      `json:"assignments,omitempty"` // "s{学生号}" → 人工确认的考号
-	CreatedBy    string                 `json:"createdBy,omitempty"`   // 建考账号
-	Subject      string                 `json:"subject,omitempty"`     // 学科(教师按学科过滤考试)
-	Tasks        map[string]string      `json:"tasks,omitempty"`       // 阅卷任务分配:"q{主观题号}" → 阅卷教师账号
-	TaskMode     string                 `json:"taskMode,omitempty"`    // 分配模式:"" | "question" | "class"
-	ClassTasks   map[string]string      `json:"classTasks,omitempty"`  // 按班分配:"{班级}" → 教师账号(班主任改本班)
-	Published    bool                   `json:"published,omitempty"`   // 成绩发布开关(教师确认后学生/家长可查)
-	PublishedAt  *time.Time             `json:"publishedAt,omitempty"` // 发布时间
+	Imposition  int               `json:"imposition,omitempty"`
+	Roster      []roster.Student  `json:"roster,omitempty"`
+	Assignments map[string]string `json:"assignments,omitempty"` // "s{学生号}" → 人工确认的考号
+	CreatedBy   string            `json:"createdBy,omitempty"`   // 建考账号
+	Name        string            `json:"name,omitempty"`        // 考试名称(教师起名,展示用;空则界面用编号/学科等兜底)
+	Subject     string            `json:"subject,omitempty"`     // 学科(教师按学科过滤考试)
+	Tasks       map[string]string `json:"tasks,omitempty"`       // 阅卷任务分配:"q{主观题号}" → 阅卷教师账号
+	TaskMode    string            `json:"taskMode,omitempty"`    // 分配模式:"" | "question" | "class"
+	ClassTasks  map[string]string `json:"classTasks,omitempty"`  // 按班分配:"{班级}" → 教师账号(班主任改本班)
+	Published   bool              `json:"published,omitempty"`   // 成绩发布开关(教师确认后学生/家长可查)
+	PublishedAt *time.Time        `json:"publishedAt,omitempty"` // 发布时间
 
 	// 考试元数据(教务口径:考试日期/学期/类型/同场分组)。
 	// ExamDate 为 "2006-01-02";趋势轴、列表排序、年级总表都以它优先(CreatedAt 兜底)。
@@ -135,6 +136,7 @@ type NewExam struct {
 	Preprocess *omr.Preprocess
 	Imposition int // 拼版:0/2(A3 横放 2 拼,上传件先切分再判读)
 	CreatedBy  string
+	Name       string
 	Subject    string
 	Roster     []roster.Student
 
@@ -145,12 +147,12 @@ type NewExam struct {
 	Session    string  // 场次(全校场次表之一)
 	ManualFull float64 // 手工成绩考试满分(>0 = 手工成绩考试)
 
-	ShortID string       // 考试短号(AB 卷复合码)
+	ShortID string // 考试短号(AB 卷复合码)
 
-	Overlays [][][]byte // 逐生逐页判读叠加图(PNG 编码,与 PageGroups 平行;nil=未生成)
-	LayoutB *card.Layout // B 卷版式
-	KeyB    []string     // B 卷答案(规范序)
-	OrderB  []int        // B 卷题序对照
+	Overlays [][][]byte   // 逐生逐页判读叠加图(PNG 编码,与 PageGroups 平行;nil=未生成)
+	LayoutB  *card.Layout // B 卷版式
+	KeyB     []string     // B 卷答案(规范序)
+	OrderB   []int        // B 卷题序对照
 }
 
 // AssignedReg 返回某学生的最终考号:人工指派优先,否则用 OMR 判读值。
@@ -178,6 +180,7 @@ func (ex *Exam) AssignedReg(student int) string {
 //   - 写路径分两档:关键操作(建考/删除/补传/发布/改答案等)同步原子落盘;
 //     评分类热路径(SetGrade/SetGradePart 等)只改内存并标记脏,由后台 flusher
 //     去抖合并落盘(缺省 1s)。崩溃丢失窗口 = 一个去抖周期内的评分类改动(可重录)。
+//
 // SQLite 迁移经 2026-10 依赖评审否决:纯 Go 驱动引入数十个间接依赖违反零依赖红线,
 // mattn 需 cgo(Windows 构建不可行),而瓶颈已由去抖落盘 + 摘要索引消解(roadmap M-Store)。
 type Store struct {
@@ -213,26 +216,27 @@ const (
 // 列表/我的任务/学生端列表/年级总表只看它即可工作,全量考试数据按需加载。
 // 每次考试状态变更(同步 save 或去抖 flush)随 exam.json 一并原子重写。
 type ExamSummary struct {
-	ID        string    `json:"id"`
-	CreatedAt time.Time `json:"createdAt"`
-	CreatedBy string    `json:"createdBy,omitempty"`
-	Subject   string    `json:"subject,omitempty"`
-	ExamDate  string    `json:"examDate,omitempty"`
-	Term      string    `json:"term,omitempty"`
-	ExamType  string    `json:"examType,omitempty"`
-	ExamGroup string    `json:"examGroup,omitempty"`
-	Session   string    `json:"session,omitempty"`
-	ManualFull float64  `json:"manualFull,omitempty"`
-	Published bool      `json:"published,omitempty"`
-	ShortID   string    `json:"shortId,omitempty"`
+	ID         string    `json:"id"`
+	CreatedAt  time.Time `json:"createdAt"`
+	CreatedBy  string    `json:"createdBy,omitempty"`
+	Name       string    `json:"name,omitempty"`
+	Subject    string    `json:"subject,omitempty"`
+	ExamDate   string    `json:"examDate,omitempty"`
+	Term       string    `json:"term,omitempty"`
+	ExamType   string    `json:"examType,omitempty"`
+	ExamGroup  string    `json:"examGroup,omitempty"`
+	Session    string    `json:"session,omitempty"`
+	ManualFull float64   `json:"manualFull,omitempty"`
+	Published  bool      `json:"published,omitempty"`
+	ShortID    string    `json:"shortId,omitempty"`
 
-	Students   int `json:"students"`            // 已扫卷数(含缺考占位)
-	Objective  int `json:"objective"`           // 客观题数
-	Subjective int `json:"subjective"`          // 主观题数
+	Students       int `json:"students"`                 // 已扫卷数(含缺考占位)
+	Objective      int `json:"objective"`                // 客观题数
+	Subjective     int `json:"subjective"`               // 主观题数
 	PendingAppeals int `json:"pendingAppeals,omitempty"` // 待处理复核申请数(列表角标)
 
-	Classes   []string `json:"classes,omitempty"`   // 名册班级并集(可见性判定)
-	Proctors  []string `json:"proctors,omitempty"`  // 考场监考并集(跨考试监考冲突粗筛)
+	Classes  []string `json:"classes,omitempty"`  // 名册班级并集(可见性判定)
+	Proctors []string `json:"proctors,omitempty"` // 考场监考并集(跨考试监考冲突粗筛)
 	// Regs 是未作废卷的最终考号(人工指派优先,findIndex 同口径),**升序存储**:
 	// 学生端粗筛(哪些考试有我)按二分查找,千场考试 × 千人名册时把锁内比对从
 	// O(考试×名册) 降到 O(考试×log 名册) —— 发布瞬间查分高峰的主路径。
@@ -255,7 +259,7 @@ func (sm *ExamSummary) identity() examIdentity {
 func computeSummary(ex *Exam) *ExamSummary {
 	sm := &ExamSummary{
 		ID: ex.ID, CreatedAt: ex.CreatedAt, CreatedBy: ex.CreatedBy,
-		Subject: ex.Subject, ExamDate: ex.ExamDate, Term: ex.Term, ExamType: ex.ExamType,
+		Name: ex.Name, Subject: ex.Subject, ExamDate: ex.ExamDate, Term: ex.Term, ExamType: ex.ExamType,
 		ExamGroup: ex.ExamGroup, Session: ex.Session, ManualFull: ex.ManualFull,
 		Published: ex.Published, ShortID: ex.ShortID,
 		Students:   len(ex.Results),
@@ -608,6 +612,7 @@ func (s *Store) Create(ne NewExam) (*Exam, error) {
 		Roster:       ne.Roster,
 		Assignments:  map[string]string{},
 		CreatedBy:    ne.CreatedBy,
+		Name:         ne.Name,
 		Subject:      ne.Subject,
 		ExamDate:     ne.ExamDate,
 		Term:         ne.Term,
@@ -980,7 +985,7 @@ func (s *Store) Delete(id string) error {
 	}
 	delete(s.exams, id)
 	delete(s.summaries, id)
-	delete(s.dirty, id)  // 挂起的去抖落盘一并撤销(在途写盘由 FlushAll 写后复核兜底)
+	delete(s.dirty, id) // 挂起的去抖落盘一并撤销(在途写盘由 FlushAll 写后复核兜底)
 	delete(s.access, id)
 	delete(s.rev, id)
 	delete(s.leases, id) // 阅卷租约随考试一并清空(内存会话态,见 lease.go)
@@ -1743,21 +1748,26 @@ func (s *Store) AssignVariant(id string, student int, variant, by string) error 
 	return s.save(ex)
 }
 
-// SetMeta 更新考试元数据(考试日期/学期/类型/同场分组/匿名阅卷)。
+// SetMeta 更新考试元数据(名称/考试日期/学期/类型/同场分组/场次/匿名阅卷)。
 // 指针字段 nil = 不变更;空串 = 清空该字段。
-func (s *Store) SetMeta(id string, examDate, term, examType, examGroup, session *string, anonymous *bool, by string) error {
+func (s *Store) SetMeta(id string, name, examDate, term, examType, examGroup, session *string, anonymous *bool, by string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	ex, ok := s.getLocked(id)
 	if !ok {
 		return fmt.Errorf("考试 %s 不存在", id)
 	}
-	if examDate != nil {
-		if *examDate != "" {
-			if _, err := time.Parse("2006-01-02", *examDate); err != nil {
-				return fmt.Errorf("考试日期须为 YYYY-MM-DD:%q", *examDate)
-			}
+	// 先完成全部校验再改内存状态:否则日期/场次非法返回 400 后,缓存里已写入新名称,
+	// 详情与摘要会短暂不一致,且下一次成功保存会把这次被拒绝的名称一并落盘。
+	if examDate != nil && *examDate != "" {
+		if _, err := time.Parse("2006-01-02", *examDate); err != nil {
+			return fmt.Errorf("考试日期须为 YYYY-MM-DD:%q", *examDate)
 		}
+	}
+	if name != nil {
+		ex.Name = strings.TrimSpace(*name)
+	}
+	if examDate != nil {
 		ex.ExamDate = *examDate
 	}
 	if term != nil {
@@ -1776,7 +1786,7 @@ func (s *Store) SetMeta(id string, examDate, term, examType, examGroup, session 
 		ex.Anonymous = *anonymous
 		ex.log(by, "setMeta", fmt.Sprintf("匿名阅卷:%v", *anonymous))
 	}
-	ex.log(by, "setMeta", fmt.Sprintf("更新考试元数据:日期=%s 学期=%s 类型=%s 分组=%s 场次=%s", ex.ExamDate, ex.Term, ex.ExamType, ex.ExamGroup, ex.Session))
+	ex.log(by, "setMeta", fmt.Sprintf("更新考试元数据:名称=%s 日期=%s 学期=%s 类型=%s 分组=%s 场次=%s", ex.Name, ex.ExamDate, ex.Term, ex.ExamType, ex.ExamGroup, ex.Session))
 	return s.save(ex)
 }
 
