@@ -158,4 +158,23 @@ func TestOrientationSymmetricAndContinuationPages(t *testing.T) {
 		base := shrinkGray(card.RenderPNG(sheet, nil).ToGray(), 0.5)
 		assertTurnedUpright(t, sheet, warpFitGray(base, 180, 1, 0.05))
 	})
+
+	t.Run("B卡配A模板180度", func(t *testing.T) {
+		// 单页流程先按 book[0](A 卷模板)矫正所有扫描件,再识别卷种:
+		// 用 A 模板给真实 B 卡定向时,卷种点明暗相反,定向不能因此淘汰正确朝向。
+		lay := card.Layout{Version: 2, Title: "", RegDigits: 0, Variant: "A", Columns: 2,
+			Subjectives: []card.SubjectiveSpec{{Kind: card.KindSubjective, Score: 100, HeightMM: 135}}}
+		sheetA, err := lay.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		layB := lay
+		layB.Variant = "B"
+		sheetB, err := layB.Build()
+		if err != nil {
+			t.Fatal(err)
+		}
+		base := shrinkGray(card.RenderPNG(sheetB, nil).ToGray(), 0.5) // 实物是 B 卷(第 2 点实心)
+		assertTurnedUpright(t, sheetA, warpFitGray(base, 180, 1, 0.05))
+	})
 }

@@ -187,6 +187,20 @@ async function loadSchool() {
   } catch (e) { document.getElementById("schoolBox").innerHTML = `<span class="err">${OG.esc(e.message)}</span>`; return; }
   renderSchool();
 }
+function classGroupsHTML() {
+  return `<div style="margin-top:18px"><b>自定义班级分类</b> <span class="hint">(建考选参加班级时可按分类快速勾选,如 物理班/文科班;可跨年级、一个班可属多个分类)</span></div>` +
+    (schoolClassGroups.length ? schoolClassGroups.map((g, i) => `
+    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
+      <input value="${OG.esc(g.name)}" placeholder="分类名(如 物理班)" style="width:150px" ${schoolSaving ? "disabled" : ""} onchange="schoolClassGroups[${i}].name=this.value">
+      <input value="${OG.esc(g.classes.join(", "))}" placeholder="该分类班级(逗号分隔)" style="flex:1;min-width:260px" ${schoolSaving ? "disabled" : ""} onchange="schoolClassGroups[${i}].classes=this.value.split(/[,，、]/).map(x=>x.trim()).filter(Boolean)">
+      <a href="#" class="danger" ${schoolSaving ? 'style="opacity:.4;pointer-events:none"' : `onclick="schoolClassGroups.splice(${i},1);renderClassGroups();return false"`} >移除</a>
+    </div>`).join("") : `<p class="hint">暂无自定义分类。已知班级:${knownClasses.map(c => `<code>${OG.esc(c)}</code>`).join(" ") || "无"}</p>`) +
+    `<div style="display:flex;gap:10px;align-items:center;margin-top:4px;flex-wrap:wrap">
+      <button class="primary" ${schoolSaving ? "disabled" : ""} onclick="saveClassGroups()">${schoolSaving ? "保存中…" : "保存自定义分类"}</button>
+      <a href="#" ${schoolSaving ? 'style="opacity:.4;pointer-events:none"' : `onclick="addClassGroupRow();return false"`}>+ 添加分类</a>
+    </div>`;
+}
+function renderClassGroups() { const b = document.getElementById("classGroupsBox"); if (b) b.innerHTML = classGroupsHTML(); }
 function renderSchool() {
   const box = document.getElementById("schoolBox");
   let html;
@@ -210,18 +224,8 @@ function renderSchool() {
       <span class="hint">未归属班级(不进任何年级):${knownClasses.filter(c => !schoolGrades.some(g => g.classes.includes(c))).map(c => `<code>${OG.esc(c)}</code>`).join(" ") || "无"}</span>
     </div>`;
   }
-  // 自定义班级分类:建考选参加班级时可按自定义口径快速勾选(可跨年级,一个班可属多个分类)
-  html += `<div style="margin-top:18px"><b>自定义班级分类</b> <span class="hint">(建考选参加班级时可按分类快速勾选,如 物理班/文科班;可跨年级、一个班可属多个分类)</span></div>` +
-    (schoolClassGroups.length ? schoolClassGroups.map((g, i) => `
-    <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px;flex-wrap:wrap">
-      <input value="${OG.esc(g.name)}" placeholder="分类名(如 物理班)" style="width:150px" ${schoolSaving ? "disabled" : ""} onchange="schoolClassGroups[${i}].name=this.value">
-      <input value="${OG.esc(g.classes.join(", "))}" placeholder="该分类班级(逗号分隔)" style="flex:1;min-width:260px" ${schoolSaving ? "disabled" : ""} onchange="schoolClassGroups[${i}].classes=this.value.split(/[,，、]/).map(x=>x.trim()).filter(Boolean)">
-      <a href="#" class="danger" ${schoolSaving ? 'style="opacity:.4;pointer-events:none"' : `onclick="schoolClassGroups.splice(${i},1);renderSchool();return false"`} >移除</a>
-    </div>`).join("") : `<p class="hint">暂无自定义分类。已知班级:${knownClasses.map(c => `<code>${OG.esc(c)}</code>`).join(" ") || "无"}</p>`) +
-    `<div style="display:flex;gap:10px;align-items:center;margin-top:4px;flex-wrap:wrap">
-      <button class="primary" ${schoolSaving ? "disabled" : ""} onclick="saveClassGroups()">${schoolSaving ? "保存中…" : "保存自定义分类"}</button>
-      <a href="#" ${schoolSaving ? 'style="opacity:.4;pointer-events:none"' : `onclick="addClassGroupRow();return false"`}>+ 添加分类</a>
-    </div>`;
+  // 自定义班级分类:单独容器,保存流程只重绘该容器,不动年级/场次正在输入的框(评审 admin.html:256)
+  html += `<div id="classGroupsBox">${classGroupsHTML()}</div>`;
   // 全校场次表(教务时间颗粒):考试挂场次后,同日同场次的不同考试指派同一监考会被标冲突
   html += `<div style="margin-top:18px"><b>全校场次表</b> <span class="hint">(考试挂场次后用于监考冲突检测;为空 = 不启用)</span></div>` +
     (schoolSessions.length ? schoolSessions.map((s, i) => `
@@ -238,13 +242,13 @@ function renderSchool() {
   box.innerHTML = html;
 }
 function addGradeRow() { schoolGrades.push({ name: "", classes: [] }); renderSchool(); }
-function addClassGroupRow() { if (schoolSaving) return; schoolClassGroups.push({ name: "", classes: [] }); renderSchool(); }
+function addClassGroupRow() { if (schoolSaving) return; schoolClassGroups.push({ name: "", classes: [] }); renderClassGroups(); }
 async function saveClassGroups() {
   if (schoolSaving) return;
   const msg = document.getElementById("schoolMsg");
   const payload = JSON.parse(JSON.stringify(schoolClassGroups)); // 提交快照:请求期间不再接受新编辑
   schoolSaving = true;
-  renderSchool(); // 禁用分类输入/添加/移除,避免响应回来覆盖请求期间的新编辑
+  renderClassGroups(); // 只禁用分类区的输入/添加/移除,不动年级/场次正在输入的框
   try {
     await OG.jpost("/api/v1/school/class-groups", { classGroups: payload }, "PUT");
     msg.textContent = "";
@@ -254,7 +258,7 @@ async function saveClassGroups() {
     msg.textContent = e.message;
   } finally {
     schoolSaving = false;
-    renderSchool();
+    renderClassGroups(); // 只解锁/刷新分类区,保留年级与场次中未失焦的输入(评审 admin.html:256)
   }
 }
 async function saveSchool() {

@@ -223,7 +223,9 @@ func matchQuadGlobal(blobs []blob, small *bitmap, sheet *card.Sheet, ds int, sha
 
 // orientationScore 按版面**共享身份区**给"版面→原图"单应打分(0~1):
 // 正确朝向时涂卡圆印圈/填涂、考号码区、卷头标题文字、页点/卷种点都落在预测位置;
-// 错转 90°/180°/270° 时这些位置大多空白或错位。只做点采样,不重采样整页。
+// 错转 90/180/270° 时这些位置大多空白或错位。只做点采样,不重采样整页。
+// 卷种/页点不假定与模板同卷种(单页流程先用 book[0] 矫正再识别卷种),改按"该处是否有真实
+// 印刷标记(实心或空心环)"计分,空白不得分,以免 B 卡配 A 模板时被反向扣分、错转甩到空白蒙分。
 // 不使用主观题作答框:多页卡第 2+ 页题框与第 1 页不同,而多页归组统一用 book[0] 矫正,
 // 用第 1 页题框给续页定向会把正放续页误翻。
 func orientationScore(sheet *card.Sheet, bin *bitmap, h Homography) float64 {
@@ -303,31 +305,85 @@ func orientationScore(sheet *card.Sheet, bin *bitmap, h Homography) float64 {
 			}
 		}
 	}
-	// 页点/卷种点:整组(实心+空心)的图案位置固定,按"实心/空心"与观测一致性加分
-	// (A 卷第 1 点实心、B 卷第 2 点实心;页点第 k 页第 k 点实心),纯主观对称版式据此定向。
-	dotProbe := func(dots []image.Point, solidIdx int, r int) {
-		for i, p := range dots {
+	// 页点/卷种点定向:只按"该位置是否存在合法印刷标记"打分,不预设卷种或页号。
+	//   实心 = 中心密墨;空心 = 中心留白但外圈有描边墨;空白 = 两者皆无。
+	// 空白既不算实心也不算空心——修复"把甩到空白处的探针当成空心命中"。
+	// 不绑定模板 Variant/页号:A 模板定向 B 卡(单页流程先用 book[0] 矫正再识别卷种)
+	// 时明暗相反也不会把正确朝向压到 0 分,而错转 90/180/270° 会把点探针甩到纸外空白而丢分。
+	coreFill := func(cx, cy float64, rad int) float64 {
+		if rad < 1 {
+			rad = 1
+		}
+		n, d := 0, 0
+		for yy := int(cy) - rad; yy <= int(cy)+rad; yy++ {
+			for xx := int(cx) - rad; xx <= int(cx)+rad; xx++ {
+				if xx < 0 || yy < 0 || xx >= bin.W || yy >= bin.H {
+					continue
+				}
+				dx, dy := float64(xx-int(cx)), float64(yy-int(cy))
+				if dx*dx+dy*dy > float64(rad*rad) {
+					continue
+				}
+				d++
+				if bin.D[yy*bin.W+xx] == 1 {
+					n++
+				}
+			}
+		}
+		if d == 0 {
+			return 0
+		}
+		return float64(n) / float64(d)
+	}
+	rimInk := func(cx, cy float64, r0, r1 int) bool {
+		if r1 < 2 {
+			r1 = 2
+		}
+		if r0 < 1 {
+			r0 = 1
+		}
+		n, d := 0, 0
+		for yy := int(cy) - r1; yy <= int(cy)+r1; yy++ {
+			for xx := int(cx) - r1; xx <= int(cx)+r1; xx++ {
+				if xx < 0 || yy < 0 || xx >= bin.W || yy >= bin.H {
+					continue
+				}
+				dd := math.Hypot(float64(xx)-cx, float64(yy)-cy)
+				if dd < float64(r0) || dd > float64(r1) {
+					continue
+				}
+				d++
+				if bin.D[yy*bin.W+xx] == 1 {
+					n++
+				}
+			}
+		}
+		return d > 0 && float64(n)/float64(d) >= 0.10 // 有足够描边墨才算空心环真实存在
+	}
+	dotGroup := func(dots []image.Point, rBase int) {
+		for _, p := range dots {
 			cx, cy := h.Apply(float64(p.X), float64(p.Y))
-			if cx < 0 || cy < 0 || cx >= float64(bin.W) || cy >= float64(bin.H) {
+			if cx < -20 || cy < -20 || cx >= float64(bin.W)+20 || cy >= float64(bin.H)+20 {
 				continue
 			}
+			// 图像尺度半径:沿版面 x 方向映射 rBase,取投影长度(自动吸收缩放)
+			sx, sy := h.Apply(float64(p.X+rBase), float64(p.Y))
+			rImg := math.Hypot(sx-cx, sy-cy)
+			if rImg < 2 {
+				rImg = 2
+			}
 			probes++
-			dark := ink(int(math.Round(cx)), int(math.Round(cy)), max(1, int(0.45*float64(r))))
-			if (i == solidIdx) == dark {
-				hits++
+			if coreFill(cx, cy, int(0.55*rImg)) >= 0.5 {
+				hits++ // 实心标记
+			} else if rimInk(cx, cy, int(0.7*rImg), int(1.35*rImg)) {
+				hits++ // 空心环标记
 			}
 		}
 	}
-	if len(sheet.VariantDots) == 2 && (sheet.Layout.Variant == "A" || sheet.Layout.Variant == "B") {
-		solid := 0
-		if sheet.Layout.Variant == "B" {
-			solid = 1
-		}
-		dotProbe(sheet.VariantDots, solid, max(2, sheet.PageDotR/2))
+	if len(sheet.VariantDots) == 2 {
+		dotGroup(sheet.VariantDots, max(4, sheet.PageDotR))
 	}
-	if len(sheet.PageDots) > 0 && sheet.PageNo >= 1 && sheet.PageNo <= len(sheet.PageDots) {
-		dotProbe(sheet.PageDots, sheet.PageNo-1, max(2, sheet.PageDotR/2))
-	}
+	dotGroup(sheet.PageDots, max(4, sheet.PageDotR))
 	// 考号码区(条码/二维码):内部满墨/半满墨
 	if sheet.RegCode != (image.Rectangle{}) {
 		for gy := 1; gy <= 3; gy++ {
