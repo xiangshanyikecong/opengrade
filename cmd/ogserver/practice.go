@@ -36,8 +36,11 @@ func buildPractice(ex *Exam, title string, wrong map[int]bool) practiceResult {
 		if !wrong[qi+1] {
 			continue
 		}
+		// 固化原卷卷面题号:错题子集重算自动题号会越界/变号(如原卷 [999,1,2] 只抽第 1、3 题,
+		// 子集 [999,0] 会重算成 [999,1000] 触发上限校验),固化后卡面题号即原卷题号
+		q.Number = ex.Layout.QuestionNumber(qi)
 		qs = append(qs, q) // 保留题型/选项/分值/知识点,答题区留空
-		qIdx = append(qIdx, ex.Layout.QuestionNumber(qi))
+		qIdx = append(qIdx, q.Number)
 	}
 	var subs []card.SubjectiveSpec
 	nSub := 0
