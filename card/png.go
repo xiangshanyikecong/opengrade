@@ -137,7 +137,7 @@ func RenderPNG(s *Sheet, f *Filling) *raster.Canvas {
 	drawBox(c, mmToPx(g.nameBoxX), mmToPx(g.nameBoxY), mmToPx(g.nameBoxW), mmToPx(g.nameBoxH), 3)
 
 	for i, p := range g.qNumLbl {
-		drawLabel(p.x, p.y, itoa(i+1), 3.5)
+		drawLabel(p.x, p.y, itoa(s.Layout.QuestionNumber(i)), 3.5)
 	}
 	for qi, lbls := range g.optLbls {
 		for j, p := range lbls {
@@ -151,7 +151,7 @@ func RenderPNG(s *Sheet, f *Filling) *raster.Canvas {
 		if i < len(s.pageSubs) {
 			gi = s.pageSubs[i]
 		}
-		label := itoa(len(s.Layout.Questions)+gi+1) + ". " + subjectiveTagCN(sg.kind, tf != nil) + " (" + scoreText(sg.score)
+		label := itoa(s.Layout.SubjectiveNumber(gi)) + ". " + subjectiveTagCN(sg.kind, tf != nil) + " (" + scoreText(sg.score)
 		if len(sg.parts) > 0 {
 			label += ": " + partsBreakdown(sg.parts)
 		}

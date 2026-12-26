@@ -90,11 +90,13 @@
 
 ```jsonc
 // sheet.layout.json —— 版式契约(v2 题型化;v1 文件读取时自动规范化)
+// 客观题可选 number = 自定义卷面题号(如语文卷单选/多选各自题号不连续);
+// 缺省 0 = 自动接续,全未设置时即 1..N(与原顺序编号一致);主观题题号接在最大客观题号之后。
 { "version": 2, "title": "高一(3)班 月考答题卡", "regDigits": 8, "columns": 2,
   "questions": [
     { "kind": "choice",   "options": 4, "score": 2 },
     { "kind": "judge",    "score": 2 },
-    { "kind": "multiple", "options": 4, "score": 2 } ],
+    { "kind": "multiple", "options": 4, "score": 2, "number": 11 } ],
   "subjectives": [
     { "kind": "fillblank",  "score": 5,  "heightMM": 16 },
     { "kind": "subjective", "label": "解答题", "score": 10, "heightMM": 42 } ] }
