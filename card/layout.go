@@ -224,8 +224,9 @@ func OptionLetters(kind string, options int) []string {
 }
 
 // QuestionNumber 返回第 i 道客观题(0-based)的卷面题号:自定义 Number>0 优先,
-// 否则自上一题卷面题号 +1 接续,并跳过其它题已占用的自定义题号(自动题互不撞号,
-// 也永不与自定义题号撞号 —— AB 卷打乱后同样成立);全未设置时即 1..N(与原编号一致)。
+// 否则自上一题卷面题号 +1 接续,并跳过所有已占用的题号(其它题的自定义题号与
+// 先前已分配的自动题号 —— 因此自动题之间、自动题与自定义题都不会撞号,
+// AB 卷打乱后同样成立);全未设置时即 1..N(与原编号一致)。
 // 用于卡面印刷与各端题号展示;内部判分索引仍是位序。
 func (l Layout) QuestionNumber(i int) int {
 	if i < 0 || i >= len(l.Questions) {
@@ -246,6 +247,7 @@ func (l Layout) QuestionNumber(i int) int {
 			for used[num] {
 				num++
 			}
+			used[num] = true // 已分配的自动题号也计入占用,后续自动题号避开(否则 [auto,1,auto] 得 [2,1,2])
 		}
 	}
 	return num

@@ -179,7 +179,7 @@ function subjBase() {
   qs.forEach(q => {
     const n = +(q && q.number) || 0;
     if (n > 0) last = n;
-    else { do { last += 1; } while (used.has(last)); }
+    else { do { last += 1; } while (used.has(last)); used.add(last); }
     if (last > mx) mx = last;
   });
   return mx;
@@ -323,7 +323,7 @@ async function loadQuestion(q, keepCur) {
   const prevStudent = keepCur && slices[cur] ? slices[cur].student : 0;
   if (heldQ !== q) releaseHeld(); // 切题释放旧题租约(409 同题重载不释放,持有状态保留)
   qIndex = q;
-  setURLParams(keepCur ? { q } : { q, student: null }); // 换题同步 q 参数并清掉旧的 student 定位;同题重载保留
+  setURLParams({ q }); // 切题同步地址栏;student 由 render() 按实际落位的卷同步(空队列自动删除)
   slices = sl;
   const spec = meta.subjective[q - 1];
   specParts = spec.parts || [];
@@ -342,7 +342,7 @@ async function loadQuestion(q, keepCur) {
 // 深链落位到指定卷(待复核队列入口):URL ?student=S 载入后直接切到该卷
 function focusStudent(student) {
   const i = slices.findIndex(x => x.student === student);
-  if (i >= 0) { cur = i; partSel = 0; buildScoreBtns(); render(); setURLParams({ student }); toast(`已定位到卷 ${student}(${slices[i].mark === "flag" ? "⚑ 待复核" : "当前分 " + (slices[i].score ?? "-")})`); }
+  if (i >= 0) { cur = i; partSel = 0; buildScoreBtns(); render(); toast(`已定位到卷 ${student}(${slices[i].mark === "flag" ? "⚑ 待复核" : "当前分 " + (slices[i].score ?? "-")})`); }
 }
 
 // 本题内跳下一份未评卷(环形:先向后再回绕,与原双段扫描同语义)。
@@ -503,9 +503,11 @@ function render() {
     $("questionStatus").textContent = "本题无可阅卷";
     $("assignBox").hidden = true;
     $("partBox").hidden = true;
+    setURLParams({ student: null }); // 空队列:删掉旧 student 参数,刷新不再停在旧卷
     return;
   }
   const s = slices[cur];
+  setURLParams({ student: s.student }); // 公共同步:next/prev/jumpNextUngraded/待复核跳转/定位都经 render
   // 手工补录卷没有切片原图:占位提示,仍可键盘打分
   $("sliceImg").src = s.missing ? "data:image/svg+xml;utf8," + encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="900" height="320"><rect width="100%" height="100%" fill="#f4f6f8"/><text x="50%" y="48%" font-size="30" fill="#8a94a3" text-anchor="middle" font-family="sans-serif">手工补录卷 · 无切片原图</text><text x="50%" y="62%" font-size="20" fill="#b6bec9" text-anchor="middle" font-family="sans-serif">可直接打分,评分正常计入统计</text></svg>'

@@ -1019,7 +1019,8 @@ type examDetail struct {
 	Subject    string                `json:"subject,omitempty"`
 	Students   int                   `json:"students"`
 	Objective  []card.QuestionSpec   `json:"objective"`
-	Key        []string              `json:"key"` // 客观题参考答案(供修正)
+	ObjectiveB []card.QuestionSpec   `json:"objectiveB,omitempty"` // B 卷版式客观题(含各自卷面题号;AB 卷时给前端 B 答案网格用)
+	Key        []string              `json:"key"`                  // 客观题参考答案(供修正)
 	Subjective []card.SubjectiveSpec `json:"subjective"`
 	Progress   []questionProgress    `json:"progress"`
 	Tasks      map[string]string     `json:"tasks,omitempty"`
@@ -1156,6 +1157,9 @@ func handleExamDetail(w http.ResponseWriter, r *http.Request, store *Store, u *a
 		KeyB:       ex.KeyB,
 		OrderB:     ex.OrderB,
 		RegOf:      map[string]string{},
+	}
+	if ex.LayoutB != nil {
+		d.ObjectiveB = ex.LayoutB.Questions // B 卷版式客观题(自定义 layout2 的题号可能与 A 不同)
 	}
 	for _, su := range authStore.List() {
 		if su.Role == auth.RoleTeacher || su.Role == auth.RoleLeader || su.Role == auth.RoleAdmin {

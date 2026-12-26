@@ -185,6 +185,7 @@ function objNums(qs) {
     const n = +(q && q.number) || 0;
     if (n > 0) { last = n; return n; }
     do { last += 1; } while (used.has(last));
+    used.add(last); // 已分配的自动题号也占用,后续自动题号避开(与 card.Layout.QuestionNumber 同口径)
     return last;
   });
 }
@@ -704,9 +705,11 @@ function renderExamHub(d) {
     const kinds = d.objective || [];
     const onums = objNums(kinds); // A 卷卡面题号(自定义题号优先,与答题卡一致)
     const orderB = d.orderB && d.orderB.length ? d.orderB : kinds.map((_, i) => i + 1);
-    const bnums = objNums(orderB.map(canon => kinds[canon - 1] || {})); // B 卷卡面题号(按 B 题序)
-    const cell = (i, k, attr, ro, num) => {
-      const kind = (kinds[i] || {}).kind || "choice";
+    // B 卷卡面题号/题型以实际 B 卷版式为准(自定义 layout2 的题号可能与 A 卷不同)
+    const bKinds = Array.isArray(d.objectiveB) && d.objectiveB.length ? d.objectiveB : orderB.map(canon => kinds[canon - 1] || {});
+    const bnums = objNums(bKinds);
+    const cell = (i, k, attr, ro, num, spec) => {
+      const kind = ((spec || kinds[i]) || {}).kind || "choice";
       const ph = kind === "judge" ? "T/F" : kind === "multiple" ? "如 AC" : "A~F";
       const tag = kind === "judge" ? "判" : kind === "multiple" ? "多" : "";
       return `<label class="hint" style="display:grid;gap:2px;text-align:center">${num || (i + 1)}${tag}
@@ -721,7 +724,7 @@ function renderExamHub(d) {
       // 只读展示:让老师核对印在 B 卡上的答案位置;要改答案改上方 A 卷网格,两卷同步重统。
       const keyBCard = orderB.map((canon) => ((d.key || [])[canon - 1] ?? "")); // 卡面第 i 题 ← 规范第 canon 题
       html += `<div class="group-title" style="margin-top:12px">B 卷卡面答案(自动派生,只读)</div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px">${kinds.map((_, i) => cell(i, keyBCard[i], "hubkeybro", true, bnums[i])).join("")}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">${kinds.map((_, i) => cell(i, keyBCard[i], "hubkeybro", true, bnums[i], bKinds[i])).join("")}</div>
         <span class="hint">B 卡第 i 格 = 参考答案按题序对照(卡面第 i 题 = A 卷第 ${orderB.length && orderB.every((v, i2) => v === i2 + 1) ? "同序" : "打乱后的题序"}重排);判分按规范题号与 A 卷共用同一份答案。要改答案请改上方 A 卷网格。</span>`;
     }
   }
@@ -851,7 +854,7 @@ function mountHubLists(d, canEdit, objN) {
   if (document.getElementById("ogList-missing")) {
     const missing = hubMissing(d);
     OG.listKit({
-      id: "ogList-missing", state: OG.listState("missing"), rows: () => missing, size: 10,
+      id: "ogList-missing", state: OG.listState("ogList-missing"), rows: () => missing, size: 10,
       search: (m, q) => (m.reg || "").toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q) ||
         ((m.classes || []).join(" ")).toLowerCase().includes(q),
       placeholder: "搜索考号/姓名/班级",
@@ -868,7 +871,7 @@ function mountHubLists(d, canEdit, objN) {
   if (document.getElementById("ogList-scores")) {
     const rows = d.scores || [];
     OG.listKit({
-      id: "ogList-scores", state: OG.listState("scores"), rows: () => rows, size: 10,
+      id: "ogList-scores", state: OG.listState("ogList-scores"), rows: () => rows, size: 10,
       search: (r, q) => (r.reg || "").toLowerCase().includes(q) || (r.name || "").toLowerCase().includes(q) ||
         String(r.student) === q || ((r.classes || []).join(" ")).toLowerCase().includes(q),
       placeholder: "搜索姓名/考号/班级/卷号",

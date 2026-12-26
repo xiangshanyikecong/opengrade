@@ -256,8 +256,7 @@ function onQnoInput(el) {
   scheduleDraft();
 }
 function onQnoChange(el) {
-  const row = el.closest(".spec"); if (!row) return;
-  if (row.dataset.qnCustom !== "1") refreshQnos(); // 留空/非法回退为自动题号
+  refreshQnos(); // 任何题号改动/失焦后都按新占用重算自动题号(自定义行保留其值,清空回退自动)
   scheduleDraft();
 }
 function syncObjRow(div) {
@@ -320,7 +319,8 @@ function refreshQnos() {
       if (v >= 1) { last = v; return; }
       delete row.dataset.qnCustom; // 非法自定义值退回自动
     }
-    do { last += 1; } while (used.has(last)); // 跳过其它题已占用的自定义题号
+    do { last += 1; } while (used.has(last)); // 跳过已占用题号(自定义与先前已分配的自动)
+    used.add(last);
     qn.value = last;
   });
 }
@@ -497,6 +497,21 @@ function shuffledDerangement(n) { // Fisher-Yates 后验无固定点:B 卷题序
   }
   return [...Array(n).keys()].reverse();
 }
+// 卷面题号(与 card.Layout.QuestionNumber 同口径):自定义 number 优先,否则上一题 +1
+// 并跳过已占用题号(自定义与已分配的自动题号);全未设置时即 1..N。
+function objNums(qs) {
+  qs = qs || [];
+  const used = new Set();
+  qs.forEach(q => { const n = +(q && q.number) || 0; if (n > 0) used.add(n); });
+  let last = 0;
+  return qs.map(q => {
+    const n = +(q && q.number) || 0;
+    if (n > 0) { last = n; return n; }
+    do { last += 1; } while (used.has(last));
+    used.add(last);
+    return last;
+  });
+}
 function makeBV(mode) {
   const out = $("abResult");
   const layout = buildLayout();
@@ -513,7 +528,9 @@ function makeBV(mode) {
   }
   const a = JSON.parse(JSON.stringify(layout)); a.variant = "A";
   const b = JSON.parse(JSON.stringify(layout)); b.variant = "B";
-  b.questions = perm0.map(src => layout.questions[src]);
+  const anums = objNums(layout.questions);
+  // B 卷题号随题固化(与 A 卷同号):打乱后题号仍随题不变,AB 两版主观题号基数(最大客观题号)一致
+  b.questions = perm0.map(src => ({ ...layout.questions[src], number: anums[src] }));
   const order = perm0.map(v => v + 1); // 题序对照:B 卡面第 i 题 → 规范题号
   localStorage.setItem("og.lastLayoutAB", JSON.stringify({ a, b, order }));
   out.innerHTML = `✓ 已生成 B 卷并写入本机(题序对照 <b style="font-family:monospace">${order.join(",")}</b>)。` +

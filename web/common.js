@@ -178,8 +178,9 @@ const OG = {
   // opts:{ id, state, rows:()=>[], chipOf:(row)=>k, chips:[{k,label,count}], search:(row,qLower)=>bool,
   //        placeholder, headHTML:()=>`<tr>…`, rowHTML:(row)=>`<tr>…`, empty, size=10 }
   listKit(opts) {
-    const st = opts.state, size = opts.size || 10;
+    const st = opts.state || this.listState(opts.id), size = opts.size || 10;
     const kit = {
+      state: st,
       filtered() {
         const q = st.q.trim().toLowerCase();
         return opts.rows().filter(r => (!st.chip || opts.chipOf(r) === st.chip) && (!q || opts.search(r, q)));
@@ -206,14 +207,21 @@ const OG = {
     this._listKits[opts.id] = kit;
     return kit;
   },
+  // 交互改的是该列表自己的 state 对象(与 render 读到的是同一个):
+  // 既有调用方传短键(OG.listState("warn"))而组件 id 是 "ogList-warn",
+  // 若按 id 另取 listState(id) 会改到另一个对象,导致搜索/翻页不生效。
+  _listStateOf(id) {
+    const kit = this._listKits[id];
+    return (kit && kit.state) || this.listState(id);
+  },
   _listChip(id, k) {
-    const st = this.listState(id);
+    const st = this._listStateOf(id);
     st.chip = st.chip === k ? "" : k;
     st.page = 1;
     this._listKits[id].render();
   },
   _listQ(id, v) {
-    const st = this.listState(id);
+    const st = this._listStateOf(id);
     clearTimeout(this._listTimers[id]);
     this._listTimers[id] = setTimeout(() => {
       st.q = v; st.page = 1;
@@ -237,7 +245,7 @@ const OG = {
       ${btn(page + 1, "›", page >= pages)}</div>`;
   },
   _listPage(id, p) {
-    const st = this.listState(id);
+    const st = this._listStateOf(id);
     st.page = p;
     this._listKits[id].render();
   },

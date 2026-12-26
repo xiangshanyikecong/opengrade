@@ -157,7 +157,7 @@ function render() {
       scoreCell = q.correct ? (q.right ? `<span class="pill on">✓</span> ${q.max}` : `<span class="pill off">✗</span> 0`) : "-";
     } else {
       const st = subs[subSeen++];
-      mine = `<span class="hint">${st.elective ? `选做 ${OG.esc(st.elective)} · ` : ""}${st.label ? OG.esc(st.label) + " · " : ""}卷面第 ${st.question} 主观题</span>`;
+      mine = `<span class="hint">${q.elective ? `选做 ${OG.esc(q.elective)} · ` : ""}${st.label ? OG.esc(st.label) + " · " : ""}卷面第 ${q.number || q.index} 题</span>`;
       if (q.notCounted) { scoreCell = `<span class="hint">(未选做,不计分)</span>`; }
       else if (q.pending) { scoreCell = scoreEditor(st); } // 评卷中也可在此补评(复核改分窗口)
       else scoreCell = scoreEditor(st);
