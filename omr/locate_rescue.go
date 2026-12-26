@@ -80,6 +80,7 @@ func calibratedExpect(blobs []blob, b *bitmap, sheet *card.Sheet, ds int, shape 
 	//    矩形 4 重旋转对称会使 4 种角标标注同分,取任一种即可 ——
 	//    最终朝向由 findLocators 末尾 orientLocators 按版面内容统一判定。
 	bestScore := 2 // 至少 3 角互证才采纳
+	bestResidual := math.MaxFloat64
 	bestAngle := math.MaxFloat64
 	voteR := 0.06 * float64(b.W)
 	var best *locatorExpect
@@ -109,30 +110,43 @@ func calibratedExpect(blobs []blob, b *bitmap, sheet *card.Sheet, ds int, shape 
 					if k < 0.06 || k > 1.5 {
 						continue
 					}
+					// 尺度合理性:按 k 反推的整页高度须与图像同量级。缺了真角标时,
+					// 几个挨在一起的涂卡实心泡会自洽出一个"微型四边形"(k≈0.07,整页只有
+					// 图高 1/10),后续模板/吸附再把它填满 → 单应把一小块放大成整页,切片全废。
+					if pageH := float64(sheet.Hpx) * k; pageH < 0.30*float64(b.H) || pageH > 1.6*float64(b.H) {
+						continue
+					}
 					e := &locatorExpect{side: float64(sheet.LocatorSidePx) * k, calibrated: true}
 					for j := 0; j < 4; j++ {
 						dx, dy := sheetPt(j)[0]-sx0, sheetPt(j)[1]-sy0
 						e.pos[j] = [2]float64{c.cx() + a*dx - bb*dy, c.cy() + bb*dx + a*dy}
 					}
 					score := 0
+					residual := 0.0
 					for j := 0; j < 4; j++ {
+						bestD := voteR
 						for _, o := range cands {
-							if math.Hypot(o.cx()-e.pos[j][0], o.cy()-e.pos[j][1]) < voteR {
-								score++
-								break
+							if dd := math.Hypot(o.cx()-e.pos[j][0], o.cy()-e.pos[j][1]); dd < bestD {
+								bestD = dd
 							}
+						}
+						if bestD < voteR {
+							score++
+							residual += bestD
 						}
 					}
 					if score < 3 {
 						continue
 					}
-					// 矩形旋转对称:同一 4 点组有 4 种角标标注同分;取旋转角最小者,
-					// 保持"版面角→图像象限"的常规对应(大角度旋转时由全局匹配与内容判向兜底)。
+					// 选优:先看票数,平票优先"预测残差最小"(真角标四角都应几乎正落在
+					// 候选上;拿涂卡泡凑数的假配对靠宽松投票半径硬凑,残差上百像素),
+					// 残差相同再取旋转角最小者,保持"版面角→图像象限"的常规对应。
 					ang := math.Abs(math.Atan2(bb, a))
-					if score < bestScore || (score == bestScore && ang >= bestAngle) {
+					if score < bestScore || (score == bestScore &&
+						(residual > bestResidual+0.5 || (math.Abs(residual-bestResidual) <= 0.5 && ang >= bestAngle))) {
 						continue
 					}
-					bestScore, bestAngle = score, ang
+					bestScore, bestResidual, bestAngle = score, residual, ang
 					best = e
 					cx0, cy0 := c.cx(), c.cy()
 					det := a*a + bb*bb
@@ -161,6 +175,9 @@ func calibratedExpect(blobs []blob, b *bitmap, sheet *card.Sheet, ds int, shape 
 				continue
 			}
 			k := cside / float64(sheet.LocatorSidePx)
+			if pageH := float64(sheet.Hpx) * k; pageH < 0.30*float64(b.H) || pageH > 1.6*float64(b.H) {
+				continue // 同上:整页尺度须与图像同量级,泡点当不了锚点
+			}
 			e := &locatorExpect{side: cside}
 			score := 1
 			for i := 0; i < 4; i++ {
