@@ -408,6 +408,11 @@ func (l Layout) Validate() error {
 	seenNum := map[int]int{} // 卷面题号 → 第几题(1-based)
 	for i := range n.Questions {
 		num := n.QuestionNumber(i)
+		// 有效题号(含自动接续结果)同样须 ≤999:显式 Number 的范围校验在 normalize,
+		// 这里兜住自动接续被过大的自定义题号顶出 3 位上限(卡面放不下;AB 派生固化也会越界)
+		if num > 999 {
+			return fmt.Errorf("第 %d 题卷面题号 %d 超过 999(题号最多 3 位:自定义题号过大把后续自动题号顶出范围,请调小)", i+1, num)
+		}
 		if prev, dup := seenNum[num]; dup {
 			return fmt.Errorf("题号 %d 重复:第 %d 题与第 %d 题撞号,请修改自定义题号", num, prev, i+1)
 		}

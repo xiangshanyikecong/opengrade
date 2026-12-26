@@ -165,6 +165,29 @@ func TestQuestionNumberingValidation(t *testing.T) {
 	}
 }
 
+// 有效题号上限:自动接续被过大的自定义题号顶出 3 位上限(>999)时,须在 A 卷校验阶段
+// 就明确报错——否则 AB 自动派生会把越界号固化进 B 卷才被 normalize 拒绝(评审 PR#7)。
+func TestQuestionNumberingEffectiveUpperBound(t *testing.T) {
+	bad := Layout{Version: 2, Title: "T", RegDigits: 0, Columns: 2, Questions: []QuestionSpec{
+		{Kind: KindChoice, Options: 4, Number: 999},
+		{Kind: KindChoice, Options: 4}, // 自动接续 → 1000(越界)
+	}}
+	_, err := bad.Build()
+	if err == nil || !strings.Contains(err.Error(), "超过 999") {
+		t.Fatalf("[999, auto] 应因有效题号 1000 越界被拒,得到 err=%v", err)
+	}
+	ok := Layout{Version: 2, Title: "T", RegDigits: 0, Columns: 2, Questions: []QuestionSpec{
+		{Kind: KindChoice, Options: 4, Number: 998},
+		{Kind: KindChoice, Options: 4}, // 自动接续 → 999(上限内)
+	}}
+	if _, err := ok.Build(); err != nil {
+		t.Fatalf("[998, auto] → [998,999] 应合法: %v", err)
+	}
+	if got := ok.QuestionNumber(1); got != 999 {
+		t.Fatalf("[998, auto] 第 2 题卷面题号 = %d,期望 999", got)
+	}
+}
+
 // 未自定义题号时保持原行为:第 i 题 = i+1,主观题接续 len(Questions)。
 func TestQuestionNumberingDefaultUnchanged(t *testing.T) {
 	l := DefaultLayout()
