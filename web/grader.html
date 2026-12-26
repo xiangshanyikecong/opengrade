@@ -159,7 +159,31 @@
 <script>
 const $ = id => document.getElementById(id);
 const examId = new URLSearchParams(location.search).get("exam");
+// 地址栏同步当前题目/卷位置(刷新/转发保持原地;null = 删除该参数)
+function setURLParams(updates) {
+  const p = new URLSearchParams(location.search);
+  for (const [k, v] of Object.entries(updates)) {
+    if (v === null) p.delete(k); else p.set(k, String(v));
+  }
+  const qs = p.toString();
+  const want = location.pathname + (qs ? "?" + qs : "");
+  if (location.pathname + location.search !== want) history.replaceState(null, "", want);
+}
 let meta = null, slices = [], cur = 0, qIndex = 1, qMax = 10;
+// 主观题卷面题号基数 = 客观题卷面题号最大值(自定义题号优先;与 card.Layout.SubjectiveBase 同口径)
+function subjBase() {
+  const qs = (meta && meta.objective) || [];
+  const used = new Set();
+  qs.forEach(q => { const n = +(q && q.number) || 0; if (n > 0) used.add(n); });
+  let last = 0, mx = 0;
+  qs.forEach(q => {
+    const n = +(q && q.number) || 0;
+    if (n > 0) last = n;
+    else { do { last += 1; } while (used.has(last)); }
+    if (last > mx) mx = last;
+  });
+  return mx;
+}
 let penOn = false, curStroke = null;
 let specParts = []; // 当前题的小问拆分(版式 v3);空 = 整题单分模式
 let partSel = 0;    // 当前打分的小问下标
@@ -248,7 +272,7 @@ async function init() {
     const t = meta.tasks && meta.tasks["q" + (i + 1)];
     const parts = (s.parts || []).length ? ":" + s.parts.map(p => p.score).join("+") : "";
     const elec = s.elective ? ",选做" : "";
-    return `<option value="${i + 1}">第 ${meta.objective.length + i + 1} 题(${s.kind === "fillblank" ? "填空" : "解答"},满分 ${s.score}${parts}${elec}${t ? ",阅卷人 " + t : ""})</option>`;
+    return `<option value="${i + 1}">第 ${subjBase() + i + 1} 题(${s.kind === "fillblank" ? "填空" : "解答"},满分 ${s.score}${parts}${elec}${t ? ",阅卷人 " + t : ""})</option>`;
   }).join("");
   sel.onchange = () => loadQuestion(+sel.value);
   // 深链:?q=N 直接落位到第 N 题(我的任务/逐题进度入口),?student=S 落位到该卷(待复核队列入口)
@@ -299,6 +323,7 @@ async function loadQuestion(q, keepCur) {
   const prevStudent = keepCur && slices[cur] ? slices[cur].student : 0;
   if (heldQ !== q) releaseHeld(); // 切题释放旧题租约(409 同题重载不释放,持有状态保留)
   qIndex = q;
+  setURLParams(keepCur ? { q } : { q, student: null }); // 换题同步 q 参数并清掉旧的 student 定位;同题重载保留
   slices = sl;
   const spec = meta.subjective[q - 1];
   specParts = spec.parts || [];
@@ -317,7 +342,7 @@ async function loadQuestion(q, keepCur) {
 // 深链落位到指定卷(待复核队列入口):URL ?student=S 载入后直接切到该卷
 function focusStudent(student) {
   const i = slices.findIndex(x => x.student === student);
-  if (i >= 0) { cur = i; partSel = 0; buildScoreBtns(); render(); toast(`已定位到卷 ${student}(${slices[i].mark === "flag" ? "⚑ 待复核" : "当前分 " + (slices[i].score ?? "-")})`); }
+  if (i >= 0) { cur = i; partSel = 0; buildScoreBtns(); render(); setURLParams({ student }); toast(`已定位到卷 ${student}(${slices[i].mark === "flag" ? "⚑ 待复核" : "当前分 " + (slices[i].score ?? "-")})`); }
 }
 
 // 本题内跳下一份未评卷(环形:先向后再回绕,与原双段扫描同语义)。
@@ -352,7 +377,7 @@ let jumping = false;
 
 // 本题全部阅完:自动跳到下一个有未评卷的题(循环全题序列);全部阅完则庆祝
 async function crossQuestionAdvance() {
-  const n = meta.subjective.length, objN = meta.objective.length;
+  const n = meta.subjective.length, objN = subjBase();
   let anyQueryOK = false;
   for (let step = 1; step < n; step++) {
     const q = ((qIndex - 1 + step) % n) + 1;
@@ -493,7 +518,7 @@ function render() {
   if (s.elective) {
     const n = s.elective.marks.length;
     const chosenTxt = s.elective.chosen
-      ? `判分计入第 ${meta.objective.length + s.elective.chosen} 题`
+      ? `判分计入第 ${subjBase() + s.elective.chosen} 题`
       : "该组不计分(未涂且无批阅)";
     const marksTxt = n === 1
       ? `已涂 ${s.elective.labels[s.elective.marks[0]]}`
@@ -501,7 +526,7 @@ function render() {
     elecNote = ` · 选做 ${s.elective.labels.join("/")}:${marksTxt},${chosenTxt}`;
   }
   $("studentInfo").innerHTML =
-    `学生 ${s.student}/${slices.length} · 考号 <b>${meta.anonymous ? "已匿名" : (s.reg || "?")}</b>${s.regValid || meta.anonymous ? "" : ' <span style="color:#c0392b">⚠ 无效,请指派</span>'} · 第 ${meta.objective.length + qIndex} 题(满分 ${qMax})${elecNote}` +
+    `学生 ${s.student}/${slices.length} · 考号 <b>${meta.anonymous ? "已匿名" : (s.reg || "?")}</b>${s.regValid || meta.anonymous ? "" : ' <span style="color:#c0392b">⚠ 无效,请指派</span>'} · 第 ${subjBase() + qIndex} 题(满分 ${qMax})${elecNote}` +
     (s.locked ? ` <span style="color:#c0392b">⚠ ${s.lockedBy || "他人"} 正在阅这份卷</span>` : "") +
     (!meta.anonymous && s.reg ? ` · <a href="/review.html?exam=${examId}&reg=${encodeURIComponent(s.reg)}" target="_blank" title="查看该生本场全部作答:逐题得分/切片/整卷,可直接改分">该生答卷 ↗</a>` : "");
   renderParts();

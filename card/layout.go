@@ -105,6 +105,10 @@ type QuestionSpec struct {
 	Score     float64 `json:"score,omitempty"`     // 分值,缺省 1
 	Knowledge string  `json:"knowledge,omitempty"` // 知识点标签(建考可录入,多个用 , / 、 分隔)
 	BankID    string  `json:"bankId,omitempty"`    // 来源题库题号(设计器选题带入,建考后回记使用史)
+	// Number 是自定义卷面题号(单选/多选/判断可单独设置,如语文卷选择题题号不连续):
+	// >0 时卡面与题号展示用它;0/缺省 = 自动接续(上一题题号+1,并跳过其它题已占用的自定义题号),
+	// 全未设置时为 1..N(与原顺序编号一致)。
+	Number int `json:"number,omitempty"`
 	// OptionScores 是多选题逐选项分值(下标 0 = 选项 A):仅在评分方案
 	// MultiPartial="weighted" 时用于按所选选项分值占比给部分分;长度不足的
 	// 选项按 0 计。缺省时 weighted 退化为 ratio。
@@ -219,6 +223,50 @@ func OptionLetters(kind string, options int) []string {
 	return out
 }
 
+// QuestionNumber 返回第 i 道客观题(0-based)的卷面题号:自定义 Number>0 优先,
+// 否则自上一题卷面题号 +1 接续,并跳过其它题已占用的自定义题号(自动题互不撞号,
+// 也永不与自定义题号撞号 —— AB 卷打乱后同样成立);全未设置时即 1..N(与原编号一致)。
+// 用于卡面印刷与各端题号展示;内部判分索引仍是位序。
+func (l Layout) QuestionNumber(i int) int {
+	if i < 0 || i >= len(l.Questions) {
+		return i + 1
+	}
+	used := make(map[int]bool, len(l.Questions))
+	for _, q := range l.Questions {
+		if q.Number > 0 {
+			used[q.Number] = true
+		}
+	}
+	num := 0
+	for k := 0; k <= i; k++ {
+		if n := l.Questions[k].Number; n > 0 {
+			num = n
+		} else {
+			num++
+			for used[num] {
+				num++
+			}
+		}
+	}
+	return num
+}
+
+// SubjectiveBase 返回主观题卷面题号的起始基数 = 所有客观题卷面题号的最大值
+// (无客观题为 0)。未自定义题号时即 len(Questions),与原「主观题接续客观题编号」一致;
+// 自定义题号后主观题接在最大题号之后,避免与客观题撞号。
+func (l Layout) SubjectiveBase() int {
+	base := 0
+	for i := range l.Questions {
+		if n := l.QuestionNumber(i); n > base {
+			base = n
+		}
+	}
+	return base
+}
+
+// SubjectiveNumber 返回第 gi 道主观题(0-based)的卷面题号 = SubjectiveBase()+gi+1。
+func (l Layout) SubjectiveNumber(gi int) int { return l.SubjectiveBase() + gi + 1 }
+
 // normalize 把 v1/v2 版式统一为填充了缺省值的 v2 表示。
 func (l Layout) normalize() (Layout, error) {
 	switch l.Version {
@@ -261,6 +309,9 @@ func (l Layout) normalize() (Layout, error) {
 			}
 			if q.Score == 0 {
 				q.Score = 1
+			}
+			if q.Number < 0 || q.Number > 999 {
+				return Layout{}, fmt.Errorf("第 %d 题自定义题号 %d 不合法(须在 1~999 之间;0/留空 = 自动编号)", i+1, q.Number)
 			}
 		}
 		for i := range out.Subjectives {
@@ -350,6 +401,15 @@ func (l Layout) Validate() error {
 		if q.Options < 2 || q.Options > 6 {
 			return fmt.Errorf("第 %d 题选项数必须在 2~6 之间,当前 %d", i+1, q.Options)
 		}
+	}
+	// 卷面题号唯一性:自定义题号互撞、或与其它题的自动编号撞号都拦下
+	seenNum := map[int]int{} // 卷面题号 → 第几题(1-based)
+	for i := range n.Questions {
+		num := n.QuestionNumber(i)
+		if prev, dup := seenNum[num]; dup {
+			return fmt.Errorf("题号 %d 重复:第 %d 题与第 %d 题撞号,请修改自定义题号", num, prev, i+1)
+		}
+		seenNum[num] = i + 1
 	}
 	objRows := int(math.Ceil(float64(len(n.Questions)) / float64(n.Columns)))
 	maxRows := int(math.Floor((PageHMM - headerH - bottomReserve) / rowPitchMM))
@@ -556,7 +616,7 @@ func (l Layout) geometryFor(pageNo, pageCount int, pageSubs []int) (geom, error)
 		g := eGroups[k]
 		eg := &electiveGeom{members: g.members}
 		for _, q := range g.members {
-			eg.labels = append(eg.labels, itoa(len(n.Questions)+q)) // 卷面全局题号
+			eg.labels = append(eg.labels, itoa(n.SubjectiveNumber(q-1))) // 卷面全局题号(主观题基数+序号)
 		}
 		// 右端对齐排涂点:每个占位 slotW mm,涂点圆心距右边距留 1mm;题号印在涂点左侧
 		const slotW, circleR, edgePad = 10.0, 1.55, 1.0

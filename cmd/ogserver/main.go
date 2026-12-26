@@ -144,6 +144,7 @@ func newServer(dataDir string, seed bool) (*Server, error) {
 	mux.HandleFunc("POST /api/v1/exams/{id}/meta", staff(withStore(handleExamMeta)))                     // 考试元数据/匿名开关
 	mux.HandleFunc("POST /api/v1/exams/{id}/assign-variant", staff(withStore(handleAssignVariant)))      // AB 卷:人工指派卷种(重读客观题)
 	mux.HandleFunc("GET /api/v1/exams/{id}/cards.pdf", staff(withStore(handleExamCardsPDF)))             // AB 卷个性化出卡(卷种点+复合码)
+	mux.HandleFunc("GET /api/v1/exams/{id}/card", staff(withStore(handleExamCard)))                      // 答题卡下载(考试版式出空白卡:A4/A3 两拼/AB/分页)
 	mux.HandleFunc("POST /api/v1/exams/{id}/task-due", staff(withStore(handleTaskDue)))                  // 任务截止时间
 	mux.HandleFunc("POST /api/v1/exams/{id}/appeals/{n}/resolve", staff(withStore(handleResolveAppeal))) // 裁决复核申请
 	mux.HandleFunc("POST /api/v1/exams/{id}/appeals/block", staff(withStore(handleAppealBlock)))         // 复核申请资格:本场拉黑/解除
@@ -424,6 +425,82 @@ func handleCards(w http.ResponseWriter, r *http.Request, u *auth.User) {
 	}
 	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
 	_, _ = w.Write(card.RenderSVG(sheet, req.Filling))
+}
+
+// handleExamCard 考试详情的答题卡下载:按考试保存的版式出空白答题卡(建考后随时重下)。
+// GET /api/v1/exams/{id}/card?variant=A|B&page=1&impose=2&format=svg|png
+//   - variant 缺省 A;AB 卷考试可下 B 卷版式(需配置 layoutB);
+//   - impose=2 原生输出 A3 横放两拼母版(同一张卡印左右两份 + 中缝裁切线,仅单页版式);
+//   - page 缺省 1,多页版式逐页下载(响应头 X-Pages 给总页数);
+//   - format=png 出位图(可直接打印),缺省 SVG(矢量、嵌中文)。
+func handleExamCard(w http.ResponseWriter, r *http.Request, store *Store, u *auth.User) {
+	ex, ok := store.openExamFor(r, u, false)
+	if !ok {
+		httpError(w, http.StatusNotFound, fmt.Errorf("考试不存在"))
+		return
+	}
+	if ex.ManualFull > 0 {
+		httpError(w, http.StatusBadRequest, fmt.Errorf("手工成绩考试没有答题卡版式"))
+		return
+	}
+	layout := &ex.Layout
+	variant := strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("variant")))
+	switch variant {
+	case "", "A":
+	case "B":
+		if ex.LayoutB == nil {
+			httpError(w, http.StatusBadRequest, fmt.Errorf("本场考试未配置 B 卷版式"))
+			return
+		}
+		layout = ex.LayoutB
+	default:
+		httpError(w, http.StatusBadRequest, fmt.Errorf("variant 须为 A 或 B"))
+		return
+	}
+	book, err := layout.BuildBook()
+	if err != nil {
+		httpError(w, http.StatusInternalServerError, fmt.Errorf("答题卡版式编译失败: %w", err))
+		return
+	}
+	pageNo := 1
+	if pv := r.URL.Query().Get("page"); pv != "" {
+		if pageNo, err = strconv.Atoi(pv); err != nil || pageNo < 1 || pageNo > len(book) {
+			httpError(w, http.StatusBadRequest, fmt.Errorf("page 须为 1~%d", len(book)))
+			return
+		}
+	}
+	impose, _ := strconv.Atoi(r.URL.Query().Get("impose"))
+	if impose != 0 && impose != 2 {
+		httpError(w, http.StatusBadRequest, fmt.Errorf("impose 仅支持 0(普通)或 2(A3 横放两拼)"))
+		return
+	}
+	if impose == 2 && len(book) > 1 {
+		httpError(w, http.StatusBadRequest, fmt.Errorf("多页版式(%d 页)不支持 A3 两拼,请按页下载 A4", len(book)))
+		return
+	}
+	w.Header().Set("X-Pages", strconv.Itoa(len(book)))
+	sheet := book[pageNo-1]
+	base := fmt.Sprintf("opengrade-%s-card-%s-p%d", ex.ID, nonEmptyStr(variant, "A"), pageNo)
+	if r.URL.Query().Get("format") == "png" {
+		pngCard := card.RenderPNG(sheet, nil)
+		w.Header().Set("Content-Type", "image/png")
+		suffix := "-A4.png"
+		if impose == 2 {
+			pngCard = card.ImposePNG(pngCard, pngCard)
+			suffix = "-A3-2up.png"
+		}
+		w.Header().Set("Content-Disposition", `attachment; filename="`+base+suffix+`"`)
+		_ = png.Encode(w, pngCard)
+		return
+	}
+	w.Header().Set("Content-Type", "image/svg+xml; charset=utf-8")
+	if impose == 2 {
+		w.Header().Set("Content-Disposition", `attachment; filename="`+base+`-A3-2up.svg"`)
+		_, _ = w.Write(card.ImposeSVG(sheet, sheet, nil, nil))
+		return
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="`+base+`-A4.svg"`)
+	_, _ = w.Write(card.RenderSVG(sheet, nil))
 }
 
 // handleOMR 读卡:multipart 表单,字段 image=扫描件,layout=版式 JSON,threshold=otsu|adaptive。
@@ -980,11 +1057,28 @@ type examDetail struct {
 	// AppealBlocked 本场复核拉黑(考号→原因);AppealBanned 全校黑名单 ∩ 本场名册(考号→原因)。
 	AppealBlocked map[string]string `json:"appealBlocked,omitempty"`
 	AppealBanned  map[string]string `json:"appealBanned,omitempty"`
-	HasB          bool              `json:"hasB,omitempty"`    // AB 卷考试(配置了 B 卷版式)
-	ShortID       string            `json:"shortId,omitempty"` // 考试短号(复合码前缀,个性化出卡用)
-	KeyB          []string          `json:"keyB,omitempty"`    // B 卷客观题参考答案(规范题号序;详情页后补出口)
-	OrderB        []int             `json:"orderB,omitempty"`  // B 卷题序对照(卡面第 i 题 → 规范题号)
-	RegOf         map[string]string `json:"regOf"`             // 卷号 → 考号(重复卷表头等前端推导用)
+	HasB          bool              `json:"hasB,omitempty"`      // AB 卷考试(配置了 B 卷版式)
+	ShortID       string            `json:"shortId,omitempty"`   // 考试短号(复合码前缀,个性化出卡用)
+	KeyB          []string          `json:"keyB,omitempty"`      // B 卷客观题参考答案(规范题号序;详情页后补出口)
+	OrderB        []int             `json:"orderB,omitempty"`    // B 卷题序对照(卡面第 i 题 → 规范题号)
+	RegOf         map[string]string `json:"regOf"`               // 卷号 → 考号(重复卷表头等前端推导用)
+	CardPages     int               `json:"cardPages,omitempty"` // 答题卡页数(>0 才给「下载答题卡」入口:详情页重下空白卡 A4/A3 两拼)
+	Scores        []scoreRow        `json:"scores"`              // 个体成绩一览(详情页「个体成绩查阅」搜索后用)
+}
+
+// scoreRow 是详情页「个体成绩查阅」的一行:姓名/考号/班级 + 总分/排名/缺考标记。
+type scoreRow struct {
+	Student    int      `json:"student"`           // 卷号(1-based)
+	Reg        string   `json:"reg,omitempty"`     // 考号(人工指派后的最终考号)
+	Name       string   `json:"name,omitempty"`    // 姓名(名册带出)
+	Classes    []string `json:"classes,omitempty"` // 班级(走班可多班,名册带出)
+	Score      float64  `json:"score"`
+	Objective  float64  `json:"objective"`
+	Subjective float64  `json:"subjective"`
+	Total      float64  `json:"total"`
+	Rank       int      `json:"rank,omitempty"`
+	Absent     bool     `json:"absent,omitempty"`
+	Flagged    bool     `json:"flagged,omitempty"`
 }
 
 // appealView 是复核申请的一行(n 为 1-based 序号,裁决接口用)。
@@ -1176,6 +1270,26 @@ func handleExamDetail(w http.ResponseWriter, r *http.Request, store *Store, u *a
 	for _, st := range ex.Roster {
 		d.Roster = append(d.Roster, rosterRow{Reg: st.Reg, Name: st.Name, Classes: st.AllClasses()})
 	}
+	// 答题卡下载入口:页数决定 A4 分页 / A3 两拼是否可用(手工成绩无版式,不给入口)
+	if ex.ManualFull <= 0 {
+		if bk, err := ex.Layout.BuildBook(); err == nil {
+			d.CardPages = len(bk)
+		}
+	}
+	// 个体成绩一览:详情页「个体成绩查阅」按姓名/考号/班级搜索后直达个体复核页
+	d.Scores = []scoreRow{}
+	rep := mergeReport(ex)
+	clsOf := map[string][]string{}
+	for _, st := range ex.Roster {
+		clsOf[st.Reg] = st.AllClasses()
+	}
+	for _, l := range rep.Students {
+		d.Scores = append(d.Scores, scoreRow{
+			Student: l.Index, Reg: l.RegNumber, Name: nameOfReg(ex, l.RegNumber), Classes: clsOf[l.RegNumber],
+			Score: l.Score, Objective: l.Objective, Subjective: l.Subjective, Total: l.Total,
+			Rank: l.Rank, Absent: l.Absent, Flagged: l.Flagged,
+		})
+	}
 	writeJSON(w, http.StatusOK, d)
 }
 
@@ -1253,7 +1367,7 @@ func handleSlices(w http.ResponseWriter, r *http.Request, store *Store, u *auth.
 			}
 			labels := make([]string, len(eg.Members))
 			for mi, mq := range eg.Members {
-				labels[mi] = fmt.Sprintf("%d", len(ex.Layout.Questions)+mq)
+				labels[mi] = fmt.Sprintf("%d", ex.Layout.SubjectiveNumber(mq-1)) // 卷面题号(随自定义题号偏移)
 			}
 			// 判分计入的题:排除集合之外的那道;整组都不计(漏涂且无批阅)时为 0
 			excluded := score.ElectiveExcluded(groups, ex.Layout.Subjectives, ex.Grades, ex.Results[si], si+1)

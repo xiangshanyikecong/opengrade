@@ -37,7 +37,7 @@ func buildPractice(ex *Exam, title string, wrong map[int]bool) practiceResult {
 			continue
 		}
 		qs = append(qs, q) // 保留题型/选项/分值/知识点,答题区留空
-		qIdx = append(qIdx, qi+1)
+		qIdx = append(qIdx, ex.Layout.QuestionNumber(qi))
 	}
 	var subs []card.SubjectiveSpec
 	nSub := 0
@@ -46,7 +46,7 @@ func buildPractice(ex *Exam, title string, wrong map[int]bool) practiceResult {
 			continue
 		}
 		subs = append(subs, s)
-		qIdx = append(qIdx, nObj+si+1)
+		qIdx = append(qIdx, ex.Layout.SubjectiveNumber(si))
 		nSub++
 	}
 	// 选做组残缺(练习卡只抽到组内一题)时退化为普通题:组规则要求至少两道

@@ -36,6 +36,8 @@
   .spec { display:grid; grid-template-columns:26px 1fr 0.8fr 0.8fr auto auto auto; gap:5px; align-items:center; margin-bottom:5px; }
   .spec input, .spec select { padding:6px; }
   .spec .qno { font-size:12px; color:var(--text2); text-align:center; }
+  .spec input.qno { width:100%; box-sizing:border-box; padding:2px 0; font-size:12px; text-align:center; -moz-appearance:textfield; }
+  .spec input.qno::-webkit-outer-spin-button, .spec input.qno::-webkit-inner-spin-button { -webkit-appearance:none; margin:0; }
   .spec .know { grid-column:1/-1; }
   .spec .mv { border:0; background:none; color:var(--text2); cursor:pointer; font-size:12px; padding:2px 3px; }
   .spec .mv:hover { color:var(--brand); }
@@ -105,14 +107,14 @@
     <div class="qtbar">
       <div class="group-title">快速生成题量(按题型数量/分值一键重建题目列表,再逐题微调)</div>
       <div class="qtrow">
-        <span>单选 <input id="qtCN" type="number" value="20" min="0" max="60"> 题 × <input id="qtCS" type="number" value="2" step="0.5" min="0"> 分 / <input id="qtCO" type="number" value="4" min="2" max="6" title="选项数"> 选项</span>
-        <span>多选 <input id="qtMN" type="number" value="5" min="0" max="40"> 题 × <input id="qtMS" type="number" value="2" step="0.5" min="0"> 分 / <input id="qtMO" type="number" value="4" min="2" max="6" title="选项数"> 选项</span>
-        <span>判断 <input id="qtJN" type="number" value="5" min="0" max="40"> 题 × <input id="qtJS" type="number" value="2" step="0.5" min="0"> 分</span>
+        <span>单选 <input id="qtCN" type="number" value="20" min="0" max="60"> 题 × <input id="qtCS" type="number" value="2" step="0.5" min="0"> 分 / <input id="qtCO" type="number" value="4" min="2" max="6" title="选项数"> 选项 · 题号从 <input id="qtCStart" type="number" min="1" max="999" placeholder="自动" title="单选题起始题号(可单独设置,如语文卷;留空自动接续)" style="width:64px"></span>
+        <span>多选 <input id="qtMN" type="number" value="5" min="0" max="40"> 题 × <input id="qtMS" type="number" value="2" step="0.5" min="0"> 分 / <input id="qtMO" type="number" value="4" min="2" max="6" title="选项数"> 选项 · 题号从 <input id="qtMStart" type="number" min="1" max="999" placeholder="自动" title="多选题起始题号(可单独设置,如语文卷;留空自动接续)" style="width:64px"></span>
+        <span>判断 <input id="qtJN" type="number" value="5" min="0" max="40"> 题 × <input id="qtJS" type="number" value="2" step="0.5" min="0"> 分 · 题号从 <input id="qtJStart" type="number" min="1" max="999" placeholder="自动" title="判断题起始题号(可单独设置;留空自动接续)" style="width:64px"></span>
         <span>填空 <input id="qtFN" type="number" value="1" min="0" max="20"> 题 × <input id="qtFS" type="number" value="5" step="0.5" min="0"> 分 · 高 <input id="qtFH" type="number" value="16" min="4" max="120"> mm</span>
         <span>解答 <input id="qtSN" type="number" value="1" min="0" max="20"> 题 × <input id="qtSS" type="number" value="10" step="0.5" min="0"> 分 · 高 <input id="qtSH" type="number" value="42" min="4" max="120"> mm</span>
         <button class="primary" onclick="applyQuickTemplate()">一键重建题目</button>
       </div>
-      <span class="hint">会按上面的数量/分值重建题目列表(当前已编辑的题目会被替换)。答题卡四周预留 10mm 安全边距:打印请选 A4 纵向、缩放 100%(实际大小);扫描轻微倾斜或倒置会自动矫正。</span>
+      <span class="hint">会按上面的数量/分值重建题目列表(当前已编辑的题目会被替换)。<b>题号</b>:单选/多选/判断可各设起始题号(如语文卷题号不连续),也可在下方逐题改「题号」;留空/不改则自动接续。答题卡四周预留 10mm 安全边距:打印请选 A4 纵向、缩放 100%(实际大小);扫描轻微倾斜或倒置会自动矫正。</span>
     </div>
     <div class="group-title">客观题(一题一行:可单独删除 / 上下移动 / 改分值)</div>
     <div id="objSpecs"></div>
@@ -181,6 +183,7 @@
       <span style="flex:1"></span>
       <button class="secondary" id="printCard2" onclick="printCard()" disabled>🖨 打印答题卡</button>
       <button class="secondary" id="download2" onclick="document.getElementById('download').click()" disabled>下载 SVG(可打印)</button>
+      <button class="secondary" id="downloadImpose2" onclick="document.getElementById('downloadImpose').click()" disabled title="A3 横放一张印两份空白卡 + 中缝裁切线;建考时选「拼版两拼」后整批按 A3 出">下载 A3 两拼母版</button>
     </div>
     <section class="panel preview" id="preview">点击"生成"预览</section>
   </div>
@@ -206,21 +209,26 @@
 const $ = id => document.getElementById(id);
 OG.init();
 
-// —— Tab 切换 ——
-document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => {
-  document.querySelectorAll("nav.tabs button").forEach(x => x.classList.toggle("active", x === b));
-  $("tab-design").hidden = b.dataset.tab !== "design";
-  $("tab-exam").hidden = b.dataset.tab !== "exam";
-  if (b.dataset.tab === "exam") refreshExams();
-});
+// —— Tab 切换(与地址栏 #design / #exam 同步:刷新/收藏保持当前页签) ——
+function setTab(tab) {
+  const t = tab === "exam" ? "exam" : "design";
+  document.querySelectorAll("nav.tabs button").forEach(x => x.classList.toggle("active", x.dataset.tab === t));
+  $("tab-design").hidden = t !== "design";
+  $("tab-exam").hidden = t !== "exam";
+  if (location.hash !== "#" + t) history.replaceState(null, "", "#" + t);
+  if (t === "exam") refreshExams();
+}
+document.querySelectorAll("nav.tabs button").forEach(b => b.onclick = () => setTab(b.dataset.tab));
+window.addEventListener("hashchange", () => setTab(location.hash === "#exam" ? "exam" : "design"));
+setTab(location.hash === "#exam" ? "exam" : "design");
 
 // —— 设计器:逐题编辑(一题一行,可单独删除/上下移动;批量插入一次加一段)——
 let designReady = false; // 初始默认题目不计入草稿保存;首屏恢复完成后才启用
-function addObj(kind = "choice", options = 4, score = 2, knowledge = "") {
+function addObj(kind = "choice", options = 4, score = 2, knowledge = "", number = 0) {
   const div = document.createElement("div");
   div.className = "spec";
   div.innerHTML = `
-    <span class="qno"></span>
+    <input type="number" class="qno" min="1" max="999" step="1" placeholder="题号" title="题号(可单独设置,如语文卷选择题题号;留空/不改 = 自动接续)" oninput="onQnoInput(this)" onchange="onQnoChange(this)">
     <select class="k" title="题型">
       <option value="choice">单选</option><option value="judge">判断</option><option value="multiple">多选</option>
     </select>
@@ -232,11 +240,25 @@ function addObj(kind = "choice", options = 4, score = 2, knowledge = "") {
     <input type="text" class="kn know" placeholder="知识点标签(可空,多个用 , 或 、 分隔,如 函数、导数)" title="用于学情掌握度分析">`;
   div.querySelector(".k").value = kind;
   if (knowledge) div.querySelector(".kn").value = knowledge;
+  if (number > 0) { div.querySelector(".qno").value = number; div.dataset.qnCustom = "1"; } // 自定义题号(导入/试卷识别带出)
   syncObjRow(div);
   $("objSpecs").appendChild(div);
   refreshQnos(); updateTotal();
   if (designReady) scheduleDraft();
   return div;
+}
+// 题号可单独设置:手改过的行标 qnCustom 保留自定义题号;未改的行自动接续上一题 +1
+function onQnoInput(el) {
+  const row = el.closest(".spec"); if (!row) return;
+  const v = parseInt(el.value, 10);
+  if (el.value.trim() === "" || !(v >= 1)) delete row.dataset.qnCustom;
+  else row.dataset.qnCustom = "1";
+  scheduleDraft();
+}
+function onQnoChange(el) {
+  const row = el.closest(".spec"); if (!row) return;
+  if (row.dataset.qnCustom !== "1") refreshQnos(); // 留空/非法回退为自动题号
+  scheduleDraft();
 }
 function syncObjRow(div) {
   div.querySelector(".o").style.visibility = div.querySelector(".k").value === "judge" ? "hidden" : "visible";
@@ -253,10 +275,12 @@ function applyQuickTemplate() {
   const sN = Math.min(20, num("qtSN", 1)), sS = fnum("qtSS", 10), sH = Math.min(120, Math.max(4, num("qtSH", 42)));
   const total = cN + mN + jN + fN + sN;
   if (!total) { $("designMsg").className = "err"; $("designMsg").textContent = "题量全为 0:至少需要一道题才能出卡。"; return; }
+  const start = id => { const s = ($(id).value || "").trim(); const v = parseInt(s, 10); return s !== "" && v >= 1 ? v : 0; };
+  const cStart = start("qtCStart"), mStart = start("qtMStart"), jStart = start("qtJStart");
   $("objSpecs").innerHTML = ""; $("subSpecs").innerHTML = "";
-  for (let i = 0; i < cN; i++) addObj("choice", cO, cS);
-  for (let i = 0; i < mN; i++) addObj("multiple", mO, mS);
-  for (let i = 0; i < jN; i++) addObj("judge", 2, jS);
+  for (let i = 0; i < cN; i++) addObj("choice", cO, cS, "", i === 0 ? cStart : 0);
+  for (let i = 0; i < mN; i++) addObj("multiple", mO, mS, "", i === 0 ? mStart : 0);
+  for (let i = 0; i < jN; i++) addObj("judge", 2, jS, "", i === 0 ? jStart : 0);
   for (let i = 0; i < fN; i++) addSub("fillblank", "", fS, fH);
   for (let i = 0; i < sN; i++) addSub("subjective", "", sS, sH);
   refreshQnos(); updateTotal();
@@ -279,7 +303,26 @@ function delSpec(btn) {
   scheduleDraft();
 }
 function refreshQnos() {
-  [...$("objSpecs").querySelectorAll(".spec")].forEach((row, i) => row.querySelector(".qno").textContent = i + 1);
+  const rows = [...$("objSpecs").querySelectorAll(".spec")];
+  const used = new Set();
+  rows.forEach(row => {
+    if (row.dataset.qnCustom === "1") {
+      const v = parseInt(row.querySelector(".qno").value, 10);
+      if (v >= 1) used.add(v);
+    }
+  });
+  let last = 0;
+  rows.forEach(row => {
+    const qn = row.querySelector(".qno");
+    if (!qn) return;
+    if (row.dataset.qnCustom === "1") {
+      const v = parseInt(qn.value, 10);
+      if (v >= 1) { last = v; return; }
+      delete row.dataset.qnCustom; // 非法自定义值退回自动
+    }
+    do { last += 1; } while (used.has(last)); // 跳过其它题已占用的自定义题号
+    qn.value = last;
+  });
 }
 // 卷面总分实时统计(客观分值之和 + 主观分值,拆小问取小问之和)
 function updateTotal() {
@@ -333,7 +376,12 @@ function buildLayout() {
     const options = +d.querySelector(".o").value, score = +d.querySelector(".s").value;
     const knowledge = d.querySelector(".kn").value.trim();
     const bankId = d.dataset.bankId || "";
-    questions.push({ kind, options, score, knowledge, bankId });
+    const q = { kind, options, score, knowledge, bankId };
+    if (d.dataset.qnCustom === "1") {
+      const n = parseInt(d.querySelector(".qno").value, 10);
+      if (n >= 1) q.number = n; // 自定义题号(语文卷等题号不连续场景;不改则自动接续)
+    }
+    questions.push(q);
   });
   const subjectives = [...$("subSpecs").children].map(d => {
     const subj = {
@@ -418,7 +466,7 @@ function applyLayoutToForm(l) {
   }
   $("objSpecs").innerHTML = ""; $("subSpecs").innerHTML = "";
   for (const q of (l.questions || [])) {
-    const div = addObj(q.kind, q.kind === "judge" ? 2 : (+q.options || 4), +q.score || 1, q.knowledge || "");
+    const div = addObj(q.kind, q.kind === "judge" ? 2 : (+q.options || 4), +q.score || 1, q.knowledge || "", +q.number || 0);
     if (q.bankId) div.dataset.bankId = q.bankId;
   }
   for (const s of (l.subjectives || [])) {
@@ -654,6 +702,7 @@ async function gen() {
   $("printCard").disabled = false;
   $("printCard2").disabled = false;
   $("downloadImpose").disabled = pageCount > 1; // 拼版仅单页版式(服务端同口径)
+  if ($("downloadImpose2")) $("downloadImpose2").disabled = pageCount > 1; // 预览态工具栏的 A3 两拼入口同步启用
   localStorage.setItem("og.lastLayout", JSON.stringify(buildLayout())); // 供教师工作台「新建考试」一键载入
   saveDesignDraft();
   setDesignMode("preview"); // 生成成功自动切到预览

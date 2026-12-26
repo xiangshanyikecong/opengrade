@@ -164,7 +164,7 @@ function render() {
       markCell = st.graded ? markButtons(st) : "";
     }
     const rowCls = q.wrong ? "qrow-bad" : q.right ? "qrow-ok" : "";
-    html += `<tr class="${rowCls}"><td>${q.index}</td><td>${kindName[q.kind] || q.kind}</td><td>${q.max}</td>
+    html += `<tr class="${rowCls}"><td>${q.number || q.index}</td><td>${kindName[q.kind] || q.kind}</td><td>${q.max}</td>
       <td>${mine}</td><td>${scoreCell}</td><td>${markCell}</td></tr>`;
     if (isSub && !q.notCounted) html += sliceRow(subs[subSeen - 1], q);
   }
@@ -215,8 +215,8 @@ function sliceRow(st, q) {
       stroke-width="2" vector-effect="non-scaling-stroke" opacity=".85"/>`;
   }).join("");
   return `<tr><td colspan="6" style="background:#fafbfc;padding:6px 10px 10px">
-    <div class="slice-wrap"><img src="${st.sliceURL}" alt="第 ${q.index} 题作答切片" loading="lazy"
-      onclick='OG.lightbox(this.src, "第 ${q.index} 题作答切片")'
+    <div class="slice-wrap"><img src="${st.sliceURL}" alt="第 ${q.number || q.index} 题作答切片" loading="lazy"
+      onclick='OG.lightbox(this.src, "第 ${q.number || q.index} 题作答切片")'
       onerror="this.closest('div').innerHTML='<span class=hint>切片图缺失</span>'">
       ${ink ? `<svg viewBox="0 0 1 1" preserveAspectRatio="none">${ink}</svg>` : ""}</div>
   </td></tr>`;
