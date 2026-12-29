@@ -110,6 +110,27 @@ func findLocators(bin *bitmap, sheet *card.Sheet) ([4]image.Point, error) {
 		// 降采样块中心补偿 + 黑边裁剪偏移还原
 		out[q] = image.Point{best[q].pt.X + ox*ds + ds/2, best[q].pt.Y + oy*ds + ds/2}
 	}
+	// 定位块应铺满画面主要区域(版面角标在页边内缩 12.5mm,四点跨度≈页面的 88%)。
+	// 若四点全挤在一小块(缺真角标时涂卡实心泡被误收成角标),单应会把这一小块
+	// 放大成整页,答题区判读与主观题切片全废 —— 宁可报定位失败,也不出垃圾结果。
+	minX, maxX, minY, maxY := out[0].X, out[0].X, out[0].Y, out[0].Y
+	for _, p := range out[1:] {
+		if p.X < minX {
+			minX = p.X
+		}
+		if p.X > maxX {
+			maxX = p.X
+		}
+		if p.Y < minY {
+			minY = p.Y
+		}
+		if p.Y > maxY {
+			maxY = p.Y
+		}
+	}
+	if maxX-minX < bin.W/4 || maxY-minY < bin.H/4 {
+		return [4]image.Point{}, fmt.Errorf("定位角标位置异常:四角相距过近(疑似把涂点等小斑块误当角标)——请检查四角定位块是否完整印出、未被裁切/涂抹后重扫")
+	}
 	// 四角方块彼此同构:按版面内容判定 0/90/180/270° 朝向,倒置或横放的扫描件自动转正
 	return orientLocators(sheet, bin, out), nil
 }

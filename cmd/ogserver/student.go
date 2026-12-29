@@ -259,7 +259,8 @@ func handleStudentExams(w http.ResponseWriter, r *http.Request, store *Store, u 
 
 // studentQuestion 是逐题明细的一行:学生端"我的成绩单"与教师端复核页共用同一口径。
 type studentQuestion struct {
-	Index      int     `json:"index"`
+	Index      int     `json:"index"`            // 位序(内部定位用)
+	Number     int     `json:"number,omitempty"` // 卷面题号(自定义题号与位序不同时给出;展示优先)
 	Kind       string  `json:"kind"`
 	Max        float64 `json:"max"`
 	MyAnswer   string  `json:"myAnswer,omitempty"`
@@ -276,7 +277,7 @@ type studentQuestion struct {
 // 主观题得分/评卷状态;返回 (明细, 错题全局题号列表)。
 func buildStudentQuestions(ex *Exam, res *omr.Result, idx int) ([]studentQuestion, []int) {
 	questions := make([]studentQuestion, 0, len(ex.ObjectiveKey)+len(ex.Layout.Subjectives))
-	var wrongs []int
+	wrongs := []int{} // 非 nil:满分无错题时 JSON 输出 [] 而非 null(前端 d.wrongQuestions.length 不能碰 null)
 	for qi := range ex.ObjectiveKey {
 		spec := ex.Layout.Questions[qi]
 		rule := ex.Layout.Scoring.RuleFor(qi + 1)
@@ -285,8 +286,12 @@ func buildStudentQuestions(ex *Exam, res *omr.Result, idx int) ([]studentQuestio
 		if qi < len(res.Answers) {
 			my = res.Answers[qi]
 		}
+		num := 0 // 卷面题号(自定义题号优先,与位序不同才填)
+		if n := ex.Layout.QuestionNumber(qi); n != qi+1 {
+			num = n
+		}
 		if ex.ObjectiveKey[qi] == "" { // 答案未录(该题不判分):不判对错、不进错题本
-			questions = append(questions, studentQuestion{Index: qi + 1, Kind: spec.Kind, Max: max, MyAnswer: my})
+			questions = append(questions, studentQuestion{Index: qi + 1, Number: num, Kind: spec.Kind, Max: max, MyAnswer: my})
 			continue
 		}
 		// 判定走统一口径(score.Evaluate):未得满分的作答(含漏选部分分)都进错题本
@@ -295,7 +300,7 @@ func buildStudentQuestions(ex *Exam, res *omr.Result, idx int) ([]studentQuestio
 		if !right {
 			wrongs = append(wrongs, qi+1)
 		}
-		questions = append(questions, studentQuestion{Index: qi + 1, Kind: spec.Kind, Max: max,
+		questions = append(questions, studentQuestion{Index: qi + 1, Number: num, Kind: spec.Kind, Max: max,
 			MyAnswer: my, Correct: ex.ObjectiveKey[qi], Right: right, Wrong: !right})
 	}
 	eGroups := score.ElectiveGroups(ex.Layout.Subjectives)
@@ -303,16 +308,20 @@ func buildStudentQuestions(ex *Exam, res *omr.Result, idx int) ([]studentQuestio
 	for qi, spec := range ex.Layout.Subjectives {
 		max := score.SubjectiveMax(spec)
 		qNo := len(ex.ObjectiveKey) + qi + 1
+		num := 0
+		if n := ex.Layout.SubjectiveNumber(qi); n != qNo {
+			num = n
+		}
 		elective := ""
-		if g := score.GroupOf(eGroups, qi+1); g != nil { // 组员按主观题序号索引,标签转全局题号
+		if g := score.GroupOf(eGroups, qi+1); g != nil { // 组员按主观题序号索引,标签转卷面全局题号
 			labels := make([]string, len(g.Members))
 			for mi, mq := range g.Members {
-				labels[mi] = fmt.Sprintf("%d", len(ex.ObjectiveKey)+mq)
+				labels[mi] = fmt.Sprintf("%d", ex.Layout.SubjectiveNumber(mq-1))
 			}
 			elective = strings.Join(labels, "/")
 		}
 		if excluded[qi+1] { // 选做题未被所选:不计分,标注后跳过
-			questions = append(questions, studentQuestion{Index: qNo, Kind: spec.Kind, Max: max,
+			questions = append(questions, studentQuestion{Index: qNo, Number: num, Kind: spec.Kind, Max: max,
 				Elective: elective, NotCounted: true})
 			continue
 		}
@@ -323,14 +332,14 @@ func buildStudentQuestions(ex *Exam, res *omr.Result, idx int) ([]studentQuestio
 		}
 		if !done {
 			// 未评完(复核改分窗口/撤回重阅):不按 0 分进错题本,明示「评卷中」
-			questions = append(questions, studentQuestion{Index: qNo, Kind: spec.Kind, Max: max,
+			questions = append(questions, studentQuestion{Index: qNo, Number: num, Kind: spec.Kind, Max: max,
 				Pending: true, Elective: elective})
 			continue
 		}
 		if myScore < max {
 			wrongs = append(wrongs, qNo)
 		}
-		questions = append(questions, studentQuestion{Index: qNo, Kind: spec.Kind,
+		questions = append(questions, studentQuestion{Index: qNo, Number: num, Kind: spec.Kind,
 			Max: max, MyScore: myScore, Wrong: myScore < max, Elective: elective})
 	}
 	return questions, wrongs

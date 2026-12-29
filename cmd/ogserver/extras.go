@@ -121,16 +121,20 @@ func assignedResults(ex *Exam) []*omr.Result {
 	return out
 }
 
-// questionLabel 生成逐题显示名。
+// questionLabel 生成逐题显示名(显示用卷面题号:自定义题号优先,内部位序仍取 st.Index)。
 func questionLabel(ex *Exam, st score.QuestionStat) string {
+	num := st.Index
+	if st.Number > 0 {
+		num = st.Number
+	}
 	if st.Index <= len(ex.Layout.Questions) {
 		k := ex.Layout.Questions[st.Index-1].Kind
-		return fmt.Sprintf("%d(%s)", st.Index, kindShort(k))
+		return fmt.Sprintf("%d(%s)", num, kindShort(k))
 	}
 	if st.Elective != "" {
-		return fmt.Sprintf("%d(%s·选做)", st.Index, kindShort("subjective"))
+		return fmt.Sprintf("%d(%s·选做)", num, kindShort("subjective"))
 	}
-	return fmt.Sprintf("%d(%s)", st.Index, kindShort("subjective"))
+	return fmt.Sprintf("%d(%s)", num, kindShort("subjective"))
 }
 
 func kindShort(k string) string {
@@ -255,11 +259,12 @@ func handleExplainXlsx(w http.ResponseWriter, r *http.Request, store *Store, u *
 			spec := ex.Layout.Questions[qi]
 			rule := ex.Layout.Scoring.RuleFor(qi + 1)
 			earned, verdict := score.Evaluate(spec, rule, ans, key)
+			qNum := ex.Layout.QuestionNumber(qi) // 卷面题号(自定义题号优先)
 			label := labelByIndex[qi+1]
 			if label == "" {
-				label = fmt.Sprintf("%d(客观)", qi+1)
+				label = fmt.Sprintf("%d(客观)", qNum)
 			}
-			rows = append(rows, []any{l.Index, l.RegNumber, l.Name, l.ClassInfo, qi + 1, label,
+			rows = append(rows, []any{l.Index, l.RegNumber, l.Name, l.ClassInfo, qNum, label,
 				score.FullScore(spec, rule), ans, key, score.VerdictLabel(verdict), earned})
 		}
 	}
@@ -438,8 +443,12 @@ func handleReviewPPTX(w http.ResponseWriter, r *http.Request, store *Store, u *a
 			slides = append(slides, export.ReviewSlide{Title: "更多低分率题目", Lines: []string{"其余题目见成绩册细目表,本轮课件截取前 12 题"}})
 			break
 		}
+		qNum := q.Index
+		if q.Number > 0 {
+			qNum = q.Number
+		}
 		rs := export.ReviewSlide{
-			Title: fmt.Sprintf("第 %d 题(%s)得分率 %.0f%%", q.Index, questionLabel(ex, q), q.Rate*100),
+			Title: fmt.Sprintf("第 %d 题(%s)得分率 %.0f%%", qNum, questionLabel(ex, q), q.Rate*100),
 		}
 		if q.Index <= len(ex.Layout.Questions) { // 客观题:正确答案 + 选项分布
 			qi := q.Index - 1

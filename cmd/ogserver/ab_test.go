@@ -36,7 +36,12 @@ func TestDeriveAB(t *testing.T) {
 			t.Fatalf("orderB 应为 1..6 的排列:%v", orderB)
 		}
 		seen[v] = true
-		if fmt.Sprint(lb.Questions[i]) != fmt.Sprint(la.Questions[v-1]) { // 与下方 Subjectives 同款字符串比对(含切片字段)
+		want := la.Questions[v-1]
+		if got := lb.Questions[i].Number; got != la.QuestionNumber(v-1) {
+			t.Fatalf("B 卡面第 %d 题卷面题号 = %d,应与 A 卷同题一致(=%d)", i+1, got, la.QuestionNumber(v-1))
+		}
+		want.Number = lb.Questions[i].Number // B 把卷面题号固化到每题;其余规格应与 A 卷同题一致
+		if fmt.Sprint(lb.Questions[i]) != fmt.Sprint(want) { // 与下方 Subjectives 同款字符串比对(含切片字段)
 			t.Fatalf("B 卡面第 %d 题应为规范第 %d 题", i+1, v)
 		}
 	}
@@ -47,6 +52,41 @@ func TestDeriveAB(t *testing.T) {
 	}
 	if fmt.Sprint(lb.Subjectives) != fmt.Sprint(la.Subjectives) {
 		t.Fatalf("主观题区必须与 A 完全一致")
+	}
+}
+
+// AB 两版的主观题号基数(最大客观题卷面题号)必须一致:
+//   - 混合自定义编号(如 [auto,6,auto,auto])经自动派生 B 卷重排后若按顺序重算,
+//     基数会从 8 变成 6,同一道主观题两卷卡面/阅卷端题号对不上;deriveAB 把 A 卷
+//     卷面题号固化到每题后,打乱顺序基数不变;
+//   - 手填 layout2 若两版基数不同,建考校验(validateAbLayouts)须明确拦下。
+func TestABSubjectiveBaseConsistency(t *testing.T) {
+	la := abLayoutMixed(nil)
+	la.Questions[1].Number = 6 // A 有效题号 [1,6,7,8],主观题基数 = 8
+	if got := la.SubjectiveBase(); got != 8 {
+		t.Fatalf("A 主观题基数 = %d,期望 8", got)
+	}
+	rng := rand.New(rand.NewSource(7))
+	for try := 0; try < 20; try++ {
+		lb, orderB := deriveAB(&la, rng)
+		if got := lb.SubjectiveBase(); got != la.SubjectiveBase() {
+			t.Fatalf("派生 B 卷主观题基数 = %d,应与 A 卷一致(%d),order=%v", got, la.SubjectiveBase(), orderB)
+		}
+		for i, v := range orderB {
+			if lb.Questions[i].Number != la.QuestionNumber(v-1) {
+				t.Fatalf("B 卡面第 %d 题题号 = %d,应与 A 卷同题一致(=%d)", i+1, lb.Questions[i].Number, la.QuestionNumber(v-1))
+			}
+		}
+	}
+
+	// 手填 layout2:两版客观题规格一致(B 是 A 的重排),但 B 卷题号 21/22 导致基数不同 → 拦截
+	a := abLayoutMixed(nil)
+	b := abLayoutMixed([]int{1, 0, 3, 2})
+	b.Questions[0].Number = 21
+	b.Questions[1].Number = 22 // B 有效题号 21,22,23,24 → 主观题基数 24 ≠ A 的 4
+	if _, err := validateAbLayouts(&a, &b, []string{"A", "B", "C", "D"}, []int{2, 1, 4, 3}); err == nil ||
+		!strings.Contains(err.Error(), "主观题题号基数") {
+		t.Fatalf("AB 两版主观题基数不一致应被拦截,得到 err=%v", err)
 	}
 }
 

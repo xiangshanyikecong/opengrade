@@ -36,8 +36,11 @@ func buildPractice(ex *Exam, title string, wrong map[int]bool) practiceResult {
 		if !wrong[qi+1] {
 			continue
 		}
+		// 固化原卷卷面题号:错题子集重算自动题号会越界/变号(如原卷 [999,1,2] 只抽第 1、3 题,
+		// 子集 [999,0] 会重算成 [999,1000] 触发上限校验),固化后卡面题号即原卷题号
+		q.Number = ex.Layout.QuestionNumber(qi)
 		qs = append(qs, q) // 保留题型/选项/分值/知识点,答题区留空
-		qIdx = append(qIdx, qi+1)
+		qIdx = append(qIdx, q.Number)
 	}
 	var subs []card.SubjectiveSpec
 	nSub := 0
@@ -46,7 +49,7 @@ func buildPractice(ex *Exam, title string, wrong map[int]bool) practiceResult {
 			continue
 		}
 		subs = append(subs, s)
-		qIdx = append(qIdx, nObj+si+1)
+		qIdx = append(qIdx, ex.Layout.SubjectiveNumber(si))
 		nSub++
 	}
 	// 选做组残缺(练习卡只抽到组内一题)时退化为普通题:组规则要求至少两道

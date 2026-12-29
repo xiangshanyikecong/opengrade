@@ -135,7 +135,11 @@ func deriveAB(la *card.Layout, rng *rand.Rand) (*card.Layout, []int) {
 	qs := make([]card.QuestionSpec, n)
 	orderB := make([]int, n)
 	for i, src := range perm {
-		qs[i] = la.Questions[src]
+		q := la.Questions[src]
+		// 固化 A 卷卷面题号:打乱后题号仍随题不变,主观题号基数(=最大客观题号)与 A 卷一致
+		// (否则自动题号经重排会变,同一道主观题在两版卡面及阅卷端题号对不上)
+		q.Number = la.QuestionNumber(src)
+		qs[i] = q
 		orderB[i] = src + 1
 	}
 	lb.Questions = qs
@@ -161,6 +165,11 @@ func validateAbLayouts(a, b *card.Layout, keyB []string, orderB []int) ([]string
 	na, nb := sheetA.Layout, sheetB.Layout
 	if len(na.Questions) != len(nb.Questions) {
 		return nil, fmt.Errorf("AB 卷客观题数量不一致(A %d / B %d)", len(na.Questions), len(nb.Questions))
+	}
+	// 主观题题号基数 = 最大客观题卷面题号,须 A/B 一致:否则同一道主观题在两卷卡面
+	// 与阅卷端的题号对不上(答案键/题序对照仍按位序,不受影响)
+	if ba, bb := na.SubjectiveBase(), nb.SubjectiveBase(); ba != bb {
+		return nil, fmt.Errorf("AB 卷主观题题号基数不一致(A 卷最大客观题号 %d / B 卷 %d):请保持两版客观题卷面题号集合一致", ba, bb)
 	}
 	if len(keyB) != len(nb.Questions) {
 		return nil, fmt.Errorf("B 卷参考答案 %d 道与客观题 %d 道不一致", len(keyB), len(nb.Questions))

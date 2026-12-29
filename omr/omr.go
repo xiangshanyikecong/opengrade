@@ -357,7 +357,7 @@ func readMarks(bin *bitmap, sheet *card.Sheet, opt Options) (*Result, *Debug) {
 			case ratio >= thQ:
 				marked = append(marked, letters[oi])
 			case ratio >= thQ-0.12:
-				res.Warnings = append(res.Warnings, fmt.Sprintf("第 %d 题 %s 选项涂写偏浅,建议人工复核", qi+1, letters[oi]))
+				res.Warnings = append(res.Warnings, fmt.Sprintf("第 %d 题 %s 选项涂写偏浅,建议人工复核", sheet.Layout.QuestionNumber(qi), letters[oi]))
 			}
 		}
 		switch {
@@ -370,7 +370,7 @@ func readMarks(bin *bitmap, sheet *card.Sheet, opt Options) (*Result, *Debug) {
 			res.Answers = append(res.Answers, strings.Join(marked, ""))
 		default:
 			res.Answers = append(res.Answers, strings.Join(marked, ""))
-			res.Warnings = append(res.Warnings, fmt.Sprintf("第 %d 题多涂(%s),按错判处理", qi+1, strings.Join(marked, "")))
+			res.Warnings = append(res.Warnings, fmt.Sprintf("第 %d 题多涂(%s),按错判处理", sheet.Layout.QuestionNumber(qi), strings.Join(marked, "")))
 		}
 	}
 

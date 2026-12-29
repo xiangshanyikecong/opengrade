@@ -69,7 +69,8 @@ type StudentLine struct {
 
 // QuestionStat 是单题的全班作答统计。
 type QuestionStat struct {
-	Index          int            `json:"index"`               // 1-based 题号(客观题在前,主观题接续编号)
+	Index          int            `json:"index"`               // 1-based 位序(客观题在前,主观题接续;判分列索引/查表用)
+	Number         int            `json:"number,omitempty"`    // 卷面题号(自定义题号与位序不同时给出;缺省同 Index)
 	Kind           string         `json:"kind"`                // choice | judge | multiple | fillblank | subjective
 	Max            float64        `json:"max"`                 // 满分
 	Correct        int            `json:"correct,omitempty"`   // 客观:答对人数
@@ -213,6 +214,23 @@ func Merge(questions []card.QuestionSpec, objectiveKey []string, results []*omr.
 		}
 	}
 
+	// 卷面题号(自定义题号,如语文卷):与位序不同时额外填 Number,各端展示优先用它;
+	// 判分列索引/查表仍用位序 Index(见 finalize 的 col = Index-1),互不影响。
+	lay := card.Layout{Questions: questions, Subjectives: subjectives}
+	numOf := func(qi int) int {
+		if n := lay.QuestionNumber(qi); n != qi+1 {
+			return n
+		}
+		return 0
+	}
+	subBase := lay.SubjectiveBase()
+	subNumOf := func(qi int) int {
+		if n := subBase + qi + 1; n != len(objectiveKey)+qi+1 {
+			return n
+		}
+		return 0
+	}
+
 	r := &Report{}
 	r.Total = 0
 	for qi := range objectiveKey {
@@ -300,7 +318,7 @@ func Merge(questions []card.QuestionSpec, objectiveKey []string, results []*omr.
 			continue
 		}
 		spec, rule := specFor(qi), ruleFor(qi)
-		st := QuestionStat{Index: qi + 1, Kind: kindOf(qi), Max: FullScore(spec, rule), Count: r.Count, Options: map[string]int{}}
+		st := QuestionStat{Index: qi + 1, Number: numOf(qi), Kind: kindOf(qi), Max: FullScore(spec, rule), Count: r.Count, Options: map[string]int{}}
 		if qi < len(questions) {
 			for _, l := range card.OptionLetters(kindOf(qi), questions[qi].Options) {
 				st.Options[l] = 0
@@ -343,7 +361,7 @@ func Merge(questions []card.QuestionSpec, objectiveKey []string, results []*omr.
 	for qi := range subjectives {
 		spec := &subjectives[qi]
 		qNo := qi + 1
-		st := QuestionStat{Index: len(objectiveKey) + qi + 1, Kind: subKind(qi), Max: subMax(qi), Count: r.Count}
+		st := QuestionStat{Index: len(objectiveKey) + qi + 1, Number: subNumOf(qi), Kind: subKind(qi), Max: subMax(qi), Count: r.Count}
 		g := GroupOf(groups, qNo)
 		var sum float64
 		for si := range results {

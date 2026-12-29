@@ -126,7 +126,7 @@ func handleStudentDetailStaff(w http.ResponseWriter, r *http.Request, store *Sto
 		if g := score.GroupOf(eGroups, qi+1); g != nil {
 			labels := make([]string, len(g.Members))
 			for mi, mq := range g.Members {
-				labels[mi] = fmt.Sprintf("%d", len(ex.ObjectiveKey)+mq)
+				labels[mi] = fmt.Sprintf("%d", ex.Layout.SubjectiveNumber(mq-1)) // 卷面题号(与卡面/学生端同口径)
 			}
 			st.Elective = strings.Join(labels, "/")
 		}

@@ -98,7 +98,7 @@ func handlePublish(w http.ResponseWriter, r *http.Request, store *Store, u *auth
 		}
 		for i, k := range cur.ObjectiveKey {
 			if k == "" {
-				return fmt.Errorf("第 %d 题客观题参考答案未录入,补齐后才能发布(考试详情「客观题参考答案」;空答案题不判分)", i+1)
+				return fmt.Errorf("第 %d 题客观题参考答案未录入,补齐后才能发布(考试详情「客观题参考答案」;空答案题不判分)", cur.Layout.QuestionNumber(i))
 			}
 		}
 		return nil

@@ -110,7 +110,6 @@ func handleMyTasks(w http.ResponseWriter, r *http.Request, store *Store, school 
 		}
 		base := taskItem{Exam: ex.ID, Name: ex.Name, Subject: ex.Subject,
 			CreatedAt: ex.CreatedAt.Format("2006-01-02 15:04"), Stage: stage.Stage, StageLabel: stage.Label}
-		objN := len(ex.Layout.Questions)
 
 		// 按题分配(归属以载入快照为准)
 		for qi := range ex.Layout.Subjectives {
@@ -128,7 +127,7 @@ func handleMyTasks(w http.ResponseWriter, r *http.Request, store *Store, school 
 			}
 			it := base
 			it.Kind, it.Question = "question", qi+1
-			it.Label = fmt.Sprintf("第 %d 题(满分 %g)", objN+qi+1, ex.Layout.Subjectives[qi].Score)
+			it.Label = fmt.Sprintf("第 %d 题(满分 %g)", ex.Layout.SubjectiveNumber(qi), ex.Layout.Subjectives[qi].Score)
 			it.Graded, it.Total = graded, gradableCount(ex)
 			it.Due = ex.TaskDue[fmt.Sprintf("q%d", qi+1)]
 			items = append(items, it)

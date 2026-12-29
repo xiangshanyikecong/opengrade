@@ -174,6 +174,27 @@
 <script>
 let exams = [];
 
+// 卷面题号(与 card.Layout.QuestionNumber 同口径):自定义 number 优先,
+// 否则上一题 +1 并跳过其它题已占用的自定义题号;全未设置时即 1..N。
+function objNums(qs) {
+  qs = qs || [];
+  const used = new Set();
+  qs.forEach(q => { const n = +(q && q.number) || 0; if (n > 0) used.add(n); });
+  let last = 0;
+  return qs.map(q => {
+    const n = +(q && q.number) || 0;
+    if (n > 0) { last = n; return n; }
+    do { last += 1; } while (used.has(last));
+    used.add(last); // 已分配的自动题号也占用,后续自动题号避开(与 card.Layout.QuestionNumber 同口径)
+    return last;
+  });
+}
+// 主观题卷面题号基数 = 客观题卷面题号最大值(无客观题 0);第 k 道主观题 = 基数 + k
+function subjBaseOf(qs) {
+  const ns = objNums(qs);
+  return ns.length ? Math.max(...ns) : 0;
+}
+
 // 侧栏手风琴分组(智学网式):低频分组默认收起
 const NAV_GROUPS = [
   { name: "考试", ico: "📋", open: true, items: [["exams", "考试列表"], ["create", "新建考试"], ["rooms", "考场编排"]] },
@@ -203,12 +224,8 @@ async function main() {
       <div class="nav-sub">${g.items.map(([id, name]) =>
         `<button data-t="${id}" onclick="showTab('${id}')">${name}</button>`).join("")}</div>
     </div>`).join("");
-  // 常规流程:教师登录落到「我的任务」(任务视角进入阅卷);管理端落考试列表
-  showTab(OG.is("admin", "leader") ? "exams" : "tasks");
-  // 外页深链:#exam-{id} 回详情(复核页/grader 返回);#create 直达新建考试(设计器页「去新建考试」)
-  const hm = location.hash.match(/^#exam-([0-9a-zA-Z]+)$/);
-  if (hm) openExam(hm[1]);
-  else if (location.hash === "#create") showTab("create");
+  // 初始视图按 URL 哈希路由(刷新/直达链接回到原界面);无有效哈希时按角色落默认页并写入地址栏
+  routeFromHash();
   // 首登强制改密(P2):未改初始密码前锁住其它功能
   if (OG.me.mustChangePassword) enforcePasswordChange();
 }
@@ -238,9 +255,26 @@ function enforcePasswordChange() {
 
 function toggleSide() { document.body.classList.toggle("side-collapsed"); }
 
+// —— URL 哈希路由:界面与地址栏保持一致(换页签/回详情都改 hash,刷新不再跳回旧界面) ——
+// 约定:#<页签>(#exams/#create/#tasks/#reports/…)与 #exam-<考试号>;无有效哈希时按角色落默认页。
+const TAB_IDS = ["exams", "create", "bank", "tasks", "exam", "assign", "reports", "trends", "group", "rooms", "me"];
+function setHash(h) {
+  if (location.hash !== h) history.replaceState(null, "", h); // replaceState 不触发 hashchange,不会循环
+}
+function routeFromHash() {
+  const h = location.hash || "";
+  const hm = h.match(/^#exam-([0-9a-zA-Z]+)$/);
+  if (hm) { openExam(hm[1]); return; }
+  const tab = h.slice(1);
+  if (TAB_IDS.includes(tab) && tab !== "exam") { showTab(tab); return; }
+  showTab(OG.is("admin", "leader") ? "exams" : "tasks");
+}
+window.addEventListener("hashchange", routeFromHash);
+
 function showTab(id) {
   document.querySelectorAll("#tabs .nav-sub button").forEach(b => b.classList.toggle("active", b.dataset.t === id));
   ["exams", "create", "bank", "tasks", "exam", "assign", "reports", "trends", "group", "rooms", "me"].forEach(t => document.getElementById(tab_(t)).hidden = t !== id);
+  if (id !== "exam") setHash("#" + id); // 考试详情(id=exam)由 openExam 写入 #exam-<id>
   const title = document.getElementById("pageTitle");
   if (title) title.textContent = PAGE_TITLES[id] || "考试";
   // 激活的子项若在收起分组里,自动展开该分组
@@ -483,6 +517,7 @@ async function openExam(id) {
   const keepScroll = id === hubLastExamId;
   if (hubLastExamId === id) hubScrollY = window.scrollY;
   showTab("exam");
+  setHash("#exam-" + id); // 地址栏同步到当前考试详情:刷新/收藏/转发都回到这场考试
   const box = document.getElementById("tab-exam");
   box.innerHTML = `<div class="panel">加载考试 ${id} …</div>`;
   let d;
@@ -501,13 +536,20 @@ function hubStatNum(label, val, tone) {
     <div style="font-size:22px;font-weight:700;${tone ? `color:${tone}` : ""}">${val}</div></div>`;
 }
 
+// hubMissing 缺扫名单:名册里有、没扫到卷、也没登记缺考/补录的考号(详情页缺扫列表与批量登记缺考共用)
+function hubMissing(d) {
+  const absent = new Set((d.absent || []).map(a => a.reg));
+  return (d.roster || []).filter(st_ => !d.scannedReg[st_.reg] && !absent.has(st_.reg));
+}
+
 function renderExamHub(d) {
   const box = document.getElementById("tab-exam");
   const st = d.stage || {};
   const canEdit = !!d.canEditKey || OG.is("admin", "leader"); // 后端字段为 canEditKey(与学情分析页同口径)
   const objN = (d.objective || []).length;
+  const subjBase = subjBaseOf(d.objective); // 主观题题号基数(自定义客观题号后接续;缺省 = objN)
   // 缺扫名单:名册里有、没扫到卷、也没登记缺考/补录的考号
-  const missing = (d.roster || []).filter(st_ => !d.scannedReg[st_.reg] && !(d.absent || []).some(a => a.reg === st_.reg));
+  const missing = hubMissing(d);
   const warnOpen = (d.warnings || []).filter(w => !w.resolved && !w.soft);
   const warnDone = (d.warnings || []).filter(w => w.resolved || w.soft);
 
@@ -552,6 +594,27 @@ function renderExamHub(d) {
       <span class="hint" id="metaMsg"></span>
     </div>`;
 
+  // —— 答题卡下载:建考完成后按考试保存的版式重下空白答题卡(A4 / A3 两拼母版 / AB 卷 / 多页逐页) ——
+  if (!d.manualMode && d.cardPages > 0) {
+    const pages = d.cardPages;
+    const cardLink = (label, q, title) => `<a href="/api/v1/exams/${d.id}/card${q}" download title="${OG.esc(title || "")}">${label}</a>`;
+    let links = "";
+    if (pages === 1) {
+      links += cardLink("A4 答题卡 SVG", "", "A4 纵向单卡空白答题卡");
+      links += " · " + cardLink("A3 两拼母版 SVG", "?impose=2", "A3 横放印左右两份 + 中缝裁切线(建考选了「拼版两拼」时用)");
+    } else {
+      for (let pn = 1; pn <= pages; pn++) links += cardLink(`第 ${pn}/${pages} 页 A4 SVG`, `?page=${pn}`, "多页版式逐页下载");
+    }
+    if (d.hasB) links += ` · B 卷:` + (pages === 1
+      ? cardLink("A4 SVG", "?variant=B") + " / " + cardLink("A3 两拼 SVG", "?variant=B&impose=2")
+      : Array.from({ length: pages }, (_, i) => cardLink(`第 ${i + 1} 页`, `?variant=B&page=${i + 1}`)).join(" / "));
+    html += `<div style="margin-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--bg);border-radius:8px;padding:8px 10px">
+      <b>下载答题卡</b>
+      <span class="hint">按本场版式现出空白答题卡;A3 两拼 = 横放印左右两份 + 裁切线</span>
+      <span style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">${links}</span>
+    </div>`;
+  }
+
   if (d.manualMode) {
     // —— 手工成绩科目:免版式直录(逐格 + 整表粘贴) ——
     html += manualScorePanel(d);
@@ -589,12 +652,7 @@ function renderExamHub(d) {
   if (missing.length) {
     html += `<div class="group-title" style="margin-top:14px">缺扫名单(${missing.length} 人 — 漏扫/缺考在此收口)</div>
       <p class="hint" style="margin:4px 0">这 ${missing.length} 人不处理,考试会一直停在「扫描中」:实考的走「补录客观作答」(学情分析页),缺考的登记缺考(统计自动剔除,不进阅卷)。</p>
-      <table><tr><th>考号</th><th>姓名</th><th>班级</th><th>处理</th></tr>
-      ${missing.map(m => `<tr><td>${OG.esc(m.reg)}</td><td>${OG.esc(m.name || "-")}</td><td>${OG.esc((m.classes || []).join("、") || "-")}</td>
-        <td style="display:flex;gap:10px">
-          <a href="#" onclick="hubManual('${d.id}','${OG.esc(m.reg)}');return false">登记缺考</a>
-          <a href="#" onclick="hubManualEntry('${d.id}','${OG.esc(m.reg)}');return false" title="实考但漏扫:录入客观题作答(卷号续排,主观题可评分)">补录作答</a>
-        </td></tr>`).join("")}</table>
+      <div id="ogList-missing"></div>
       ${missing.length > 1 ? `<button class="ghost" style="margin-top:8px" onclick="hubAbsentAll('${d.id}')">以上 ${missing.length} 人全部登记缺考</button>` : ""}`;
   }
 
@@ -636,27 +694,37 @@ function renderExamHub(d) {
       <div id="appealBlockBox" style="margin-top:8px"></div></details>`;
   }
 
+  // —— 个体成绩查阅:搜索姓名/考号/班级,一行一学生 → 直达个体成绩单与答卷(原学生个体复核页) ——
+  if ((d.scores || []).length || (d.roster || []).length) {
+    html += `<div class="group-title" style="margin-top:14px">个体成绩查阅<span class="hint" style="font-weight:400"> — 搜索姓名/考号/班级,点「查看成绩单」看该生逐题明细、答卷与改分</span></div>
+      <div id="ogList-scores"></div>`;
+  }
+
   // —— ⑤ 客观题参考答案(逐格编辑,修正后全班重统;判断 T/F、多选连写) ——
   if (objN) {
     const kinds = d.objective || [];
-    const cell = (i, k, attr, ro) => {
-      const kind = (kinds[i] || {}).kind || "choice";
+    const onums = objNums(kinds); // A 卷卡面题号(自定义题号优先,与答题卡一致)
+    const orderB = d.orderB && d.orderB.length ? d.orderB : kinds.map((_, i) => i + 1);
+    // B 卷卡面题号/题型以实际 B 卷版式为准(自定义 layout2 的题号可能与 A 卷不同)
+    const bKinds = Array.isArray(d.objectiveB) && d.objectiveB.length ? d.objectiveB : orderB.map(canon => kinds[canon - 1] || {});
+    const bnums = objNums(bKinds);
+    const cell = (i, k, attr, ro, num, spec) => {
+      const kind = ((spec || kinds[i]) || {}).kind || "choice";
       const ph = kind === "judge" ? "T/F" : kind === "multiple" ? "如 AC" : "A~F";
       const tag = kind === "judge" ? "判" : kind === "multiple" ? "多" : "";
-      return `<label class="hint" style="display:grid;gap:2px;text-align:center">${i + 1}${tag}
+      return `<label class="hint" style="display:grid;gap:2px;text-align:center">${num || (i + 1)}${tag}
         <input class="keyinput" data-${attr}="${i}" maxlength="4" value="${k || ""}" placeholder="${ph}" ${canEdit && !ro ? "" : "disabled"} style="font-family:monospace"></label>`;
     };
     html += `<div class="group-title" style="margin-top:14px">客观题参考答案${canEdit ? "(逐格修正后全班客观题自动重统;空格=该题不判分)" : ""}</div>
-      <div style="display:flex;flex-wrap:wrap;gap:8px">${kinds.map((_, i) => cell(i, (d.key || [])[i], "hubkey")).join("")}</div>
+      <div style="display:flex;flex-wrap:wrap;gap:8px">${kinds.map((_, i) => cell(i, (d.key || [])[i], "hubkey", false, onums[i])).join("")}</div>
       ${canEdit ? `<button class="ghost" style="margin-top:10px" onclick="hubSaveKey('${d.id}')">保存并重统${d.hasB ? "(A/B 卷共用)" : ""}</button>` : ""}
       <span class="hint">共 ${objN} 题;判断题 T/F,多选连写如 AC</span><div id="hubKeyMsg" style="margin-top:6px"></div>`;
     if (d.hasB) {
       // B 卡面答案 = 规范答案按题序对照自动重排(判分按规范题号,两卷共用一份答案键)。
       // 只读展示:让老师核对印在 B 卡上的答案位置;要改答案改上方 A 卷网格,两卷同步重统。
-      const orderB = d.orderB && d.orderB.length ? d.orderB : kinds.map((_, i) => i + 1);
       const keyBCard = orderB.map((canon) => ((d.key || [])[canon - 1] ?? "")); // 卡面第 i 题 ← 规范第 canon 题
       html += `<div class="group-title" style="margin-top:12px">B 卷卡面答案(自动派生,只读)</div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px">${kinds.map((_, i) => cell(i, keyBCard[i], "hubkeybro", true)).join("")}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">${kinds.map((_, i) => cell(i, keyBCard[i], "hubkeybro", true, bnums[i], bKinds[i])).join("")}</div>
         <span class="hint">B 卡第 i 格 = 参考答案按题序对照(卡面第 i 题 = A 卷第 ${orderB.length && orderB.every((v, i2) => v === i2 + 1) ? "同序" : "打乱后的题序"}重排);判分按规范题号与 A 卷共用同一份答案。要改答案请改上方 A 卷网格。</span>`;
     }
   }
@@ -670,7 +738,7 @@ function renderExamHub(d) {
       ${d.progress.map(p => {
         const pctv = p.total ? Math.round(p.graded * 100 / p.total) : 100;
         const due = (d.taskDue || {})["q" + p.question] || "";
-        return `<tr><td>第 ${objN + p.question} 题</td><td>${p.kind === "fillblank" ? "填空" : "解答"}${p.elective ? "(选做)" : ""}</td><td>${p.max}</td>
+        return `<tr><td>第 ${subjBase + p.question} 题</td><td>${p.kind === "fillblank" ? "填空" : "解答"}${p.elective ? "(选做)" : ""}</td><td>${p.max}</td>
           <td>${p.teacher || "-"}</td>
           <td>${due || "-"}</td>
           <td>${flagCount[p.question] ? `<b style="color:var(--warn)" title="待复核切片数">${flagCount[p.question]}</b>` : "-"}</td>
@@ -689,6 +757,7 @@ function renderExamHub(d) {
 // mountHubLists 给详情页四个大列表挂 OG.listKit(chips + 防抖搜索 + 每页 10 条)。
 // 状态(chips/搜索词/页码)存 OG.listState,操作后整页重渲染不丢上下文。
 function mountHubLists(d, canEdit, objN) {
+  const subjBase = subjBaseOf(d.objective); // 主观题题号基数(与卡面同口径)
   const isResidual = w => (w.texts || []).some(t => t.includes("仅识别到") || t.includes("页点不可信") || t.includes("位置配对"));
   // ③ 异常清单:待裁决在前,已裁决/提示类沉底
   if (document.getElementById("ogList-warn")) {
@@ -736,10 +805,10 @@ function mountHubLists(d, canEdit, objN) {
   if (document.getElementById("ogList-flag")) {
     OG.listKit({
       id: "ogList-flag", state: OG.listState("flag"), rows: () => d.flagged || [],
-      search: (f, q) => (f.reg || "").toLowerCase().includes(q) || String(f.student) === q || String(objN + f.question) === q,
+      search: (f, q) => (f.reg || "").toLowerCase().includes(q) || String(f.student) === q || String(subjBase + f.question) === q,
       placeholder: "搜索题号/卷号/考号",
       headHTML: () => "<tr><th>题号</th><th>卷号</th><th>考号</th><th>当前分</th><th>操作</th></tr>",
-      rowHTML: f => `<tr><td>第 ${objN + f.question} 题</td><td>${f.student}</td>
+      rowHTML: f => `<tr><td>第 ${subjBase + f.question} 题</td><td>${f.student}</td>
         <td>${d.anonymous ? "已匿名" : OG.esc(f.reg || "?")}</td><td>${f.score}</td>
         <td style="display:flex;gap:10px;flex-wrap:wrap">
           <a href="/grader.html?exam=${d.id}&q=${f.question}&student=${f.student}">复核改分 ↗</a>
@@ -779,6 +848,47 @@ function mountHubLists(d, canEdit, objN) {
              <a href="/review.html?exam=${d.id}&reg=${encodeURIComponent(a.by)}&appeal=${a.n}"><b>查看答卷并改分 ↗</b></a>`
           : `<span class="hint">${OG.esc(a.reply || "(无回复)")}<br>${OG.esc(a.resolvedBy || "")} ${OG.esc(a.resolvedAt || "")}</span>`}</td></tr>`,
       empty: "没有复核申请",
+    }).render();
+  }
+  // 缺扫名单:搜索考号/姓名/班级 + 每页 10 条(大班额缺扫时不再整表铺开)
+  if (document.getElementById("ogList-missing")) {
+    const missing = hubMissing(d);
+    OG.listKit({
+      id: "ogList-missing", state: OG.listState("ogList-missing"), rows: () => missing, size: 10,
+      search: (m, q) => (m.reg || "").toLowerCase().includes(q) || (m.name || "").toLowerCase().includes(q) ||
+        ((m.classes || []).join(" ")).toLowerCase().includes(q),
+      placeholder: "搜索考号/姓名/班级",
+      headHTML: () => "<tr><th>考号</th><th>姓名</th><th>班级</th><th>处理</th></tr>",
+      rowHTML: m => `<tr><td>${OG.esc(m.reg)}</td><td>${OG.esc(m.name || "-")}</td><td>${OG.esc((m.classes || []).join("、") || "-")}</td>
+        <td style="display:flex;gap:10px">
+          <a href="#" onclick="hubManual('${d.id}','${OG.esc(m.reg)}');return false">登记缺考</a>
+          <a href="#" onclick="hubManualEntry('${d.id}','${OG.esc(m.reg)}');return false" title="实考但漏扫:录入客观题作答(卷号续排,主观题可评分)">补录作答</a>
+        </td></tr>`,
+      empty: "没有符合条件的缺扫学生",
+    }).render();
+  }
+  // 个体成绩查阅:搜索 + 每页 10 条 → 直达个体成绩单(复核页:逐题明细/答卷/主观改分)
+  if (document.getElementById("ogList-scores")) {
+    const rows = d.scores || [];
+    OG.listKit({
+      id: "ogList-scores", state: OG.listState("ogList-scores"), rows: () => rows, size: 10,
+      search: (r, q) => (r.reg || "").toLowerCase().includes(q) || (r.name || "").toLowerCase().includes(q) ||
+        String(r.student) === q || ((r.classes || []).join(" ")).toLowerCase().includes(q),
+      placeholder: "搜索姓名/考号/班级/卷号",
+      headHTML: () => "<tr><th>卷号</th><th>考号</th><th>姓名</th><th>班级</th><th>总分 / 满分</th><th>客观 / 主观</th><th>排名</th><th>标记</th><th></th></tr>",
+      rowHTML: r => {
+        const link = r.reg
+          ? `<a href="/review.html?exam=${d.id}&reg=${encodeURIComponent(r.reg)}" title="查看该生逐题明细、成绩单与答卷(可改主观分)">查看成绩单 ↗</a>`
+          : `<span class="hint">考号未匹配</span>`;
+        return `<tr${r.absent ? ' style="opacity:.6"' : ""}><td>${r.student}</td><td>${OG.esc(r.reg || "-")}</td><td>${OG.esc(r.name || "-")}</td>
+          <td>${OG.esc((r.classes || []).join("、") || "-")}</td>
+          <td>${r.absent ? "缺考" : `<b>${r.score}</b> / ${r.total}`}</td>
+          <td>${r.absent ? "-" : `${r.objective} / ${r.subjective}`}</td>
+          <td>${r.rank ? "第 " + r.rank + " 名" : "-"}</td>
+          <td>${r.absent ? '<span class="pill off">缺考</span>' : (r.flagged ? '<span class="pill warn" title="有待复核切片">⚑ 待复核</span>' : "")}</td>
+          <td>${link}</td></tr>`;
+      },
+      empty: "没有符合条件的学生成绩",
     }).render();
   }
 }
@@ -1077,7 +1187,7 @@ async function hubManual(id, reg) {
 // 批量登记缺考(缺扫几十人时不必逐个确认)
 async function hubAbsentAll(id) {
   const d = hubExam;
-  const missing = (d.roster || []).filter(st_ => !d.scannedReg[st_.reg] && !(d.absent || []).some(a => a.reg === st_.reg));
+  const missing = hubMissing(d);
   if (!missing.length) return;
   if (!confirm(`为缺扫名单的 ${missing.length} 人全部登记缺考?\n(缺考不进统计与阅卷;误标的可稍后取消)`)) return;
   let ok = 0; const errs = [];
@@ -1122,13 +1232,14 @@ async function hubClearFlag(id, student, question) {
 async function hubSaveKey(id) {
   const msg = document.getElementById("hubKeyMsg");
   const n = (hubExam.objective || []).length;
+  const knums = objNums(hubExam.objective || []); // 卷面题号(自定义题号优先,报错提示与答案网格一致)
   const cells = [...document.querySelectorAll("[data-hubkey]")].sort((a, b) => (+a.dataset.hubkey) - (+b.dataset.hubkey));
   if (cells.length !== n) { msg.innerHTML = `<span class="err">答案格子数 ${cells.length} 与客观题 ${n} 不一致</span>`; return; }
   const key = cells.map(c => c.value.trim().toUpperCase());
   for (let i = 0; i < key.length; i++) {
     const kind = (hubExam.objective[i] || {}).kind || "choice";
     const ok = key[i] === "" || (kind === "judge" ? /^[TF]$/.test(key[i]) : /^[A-F]{1,4}$/.test(key[i]));
-    if (!ok) { msg.innerHTML = `<span class="err">第 ${i + 1} 题答案「${key[i]}」不合法(判断题用 T/F,多选连写如 AC,单选一个字母)</span>`; return; }
+    if (!ok) { msg.innerHTML = `<span class="err">第 ${knums[i] || (i + 1)} 题答案「${key[i]}」不合法(判断题用 T/F,多选连写如 AC,单选一个字母)</span>`; return; }
   }
   try {
     await OG.jpost(`/api/v1/exams/${id}/key`, { key, variant: "A" });
@@ -1585,7 +1696,8 @@ function renderKeyGridB() {
     if (!t) { grid.innerHTML = `<span class="hint">未填自定义 B 卷版式(勾选上方「启用 AB 卷」即自动生成)</span>`; return; }
     qs = (JSON.parse(t).questions) || [];
   } catch (e) { grid.innerHTML = `<span class="hint">B 卷版式 JSON 暂不可解析</span>`; return; }
-  grid.innerHTML = qs.map((q, i) => `<label style="font-size:11px;text-align:center">B${i + 1}<input data-key maxlength="${(q.kind === "judge") ? 1 : 4}" style="width:100%;padding:4px;text-align:center;font-family:monospace"></label>`).join("");
+  const bnums = objNums(qs); // B 卡面题号(自定义题号优先,与 B 卷答题卡一致)
+  grid.innerHTML = qs.map((q, i) => `<label style="font-size:11px;text-align:center">B${bnums[i]}<input data-key maxlength="${(q.kind === "judge") ? 1 : 4}" style="width:100%;padding:4px;text-align:center;font-family:monospace"></label>`).join("");
   // 自动推导题序对照:卡面第 i 题的规格在 A 卷里逐题找第一个未占用的同规格位置。
   // 规格可区分时推导值即真实题序;规格完全相同的题互换无法区分,机器核对不了纸质卷的实际题序。
   try {
@@ -1626,10 +1738,11 @@ function renderKeyGrid(reset) {
     const km = document.getElementById("crKeyMsg");
     if (km) { km.className = "hint"; km.textContent = ""; }
   }
+  const onums = objNums(qs); // 卷面题号(自定义题号优先,与答题卡/试卷一致)
   grid.innerHTML = qs.map((q, i) => {
     const ph = q.kind === "judge" ? "T/F" : q.kind === "multiple" ? "如 AC" : "A~F";
     const tag = q.kind === "judge" ? "判" : q.kind === "multiple" ? "多" : "";
-    return `<label>${i + 1}${tag}<input data-key="${i}" maxlength="4" value="${OG.esc(sameCount ? (prev[i] || "") : "")}" placeholder="${ph}" oninput="keyFilledCount()"></label>`;
+    return `<label>${onums[i]}${tag}<input data-key="${i}" data-num="${onums[i]}" maxlength="4" value="${OG.esc(sameCount ? (prev[i] || "") : "")}" placeholder="${ph}" oninput="keyFilledCount()"></label>`;
   }).join("");
   const hasLayout = !!l;
   const panel = document.getElementById("keyPanel");
@@ -1651,7 +1764,8 @@ function keyFilledCount() {
     prev.hidden = !cells.length;
     prev.innerHTML = cells.map((c, i) => {
       const v = c.value.trim().toUpperCase();
-      return v ? `<span class="cr-kchip"><i>${i + 1}</i>${OG.esc(v)}</span>` : `<span class="cr-kchip miss"><i>${i + 1}</i>—</span>`;
+      const n = c.dataset.num || (i + 1);
+      return v ? `<span class="cr-kchip"><i>${n}</i>${OG.esc(v)}</span>` : `<span class="cr-kchip miss"><i>${n}</i>—</span>`;
     }).join("");
   }
   updateCreateSummary();
@@ -2270,7 +2384,7 @@ async function renderTaskMode(d) {
   }
   let html = `<table><tr><th>主观题</th><th>满分</th><th>已阅/总数</th><th>阅卷人</th><th>截止时间</th></tr>`;
   for (const p of d.progress) {
-    html += `<tr><td>第 ${d.objective.length + p.question} 题(${p.kind === "fillblank" ? "填空" : "解答"})</td>
+    html += `<tr><td>第 ${subjBaseOf(d.objective) + p.question} 题(${p.kind === "fillblank" ? "填空" : "解答"})</td>
       <td>${p.max}</td><td>${p.graded}/${p.total}</td>
       <td><select onchange="setTask(${p.question}, this.value)">
         <option value="">(未分配)</option>
@@ -2389,7 +2503,7 @@ async function renderReport() {
       }
       cmpCells = `<td>${crTxt}</td><td style="${dCls}">${dTxt}</td>`;
     }
-    html += `<tr><td>${q.index}</td><td>${q.label || q.kind}</td><td>${q.max}</td>
+    html += `<tr><td>${q.number || q.index}</td><td>${q.label || q.kind}</td><td>${q.max}</td>
       <td>${diff}</td>${cmpCells}<td>${f1(q.discrimination)}</td><td>${dist}</td></tr>`;
     if (q.parts) { // 版式 v3:小问拆分的逐问明细
       html += `<tr><td></td><td colspan="${cmp ? 7 : 5}" class="hint">小问:` +

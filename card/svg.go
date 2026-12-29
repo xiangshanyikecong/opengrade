@@ -103,7 +103,7 @@ func writeSVGBody(b *bytes.Buffer, s *Sheet, f *Filling) {
 	fmt.Fprintf(b, "<rect x=\"%.2f\" y=\"%.2f\" width=\"%.2f\" height=\"%.2f\" fill=\"none\" stroke=\"black\" stroke-width=\"0.4\"/>\n",
 		g.nameBoxX, g.nameBoxY, g.nameBoxW, g.nameBoxH)
 	for i, p := range g.qNumLbl {
-		text(b, p.x, p.y, 3.5, itoa(i+1))
+		text(b, p.x, p.y, 3.5, itoa(n.QuestionNumber(i)))
 	}
 	for qi, lbls := range g.optLbls {
 		letters := OptionLetters(n.Questions[qi].Kind, len(lbls))
@@ -119,7 +119,7 @@ func writeSVGBody(b *bytes.Buffer, s *Sheet, f *Filling) {
 		if i < len(s.pageSubs) {
 			gi = s.pageSubs[i]
 		}
-		label := itoa(len(n.Questions)+gi+1) + ". "
+		label := itoa(n.SubjectiveNumber(gi)) + ". "
 		if gi < len(n.Subjectives) && n.Subjectives[gi].Label != "" {
 			label += n.Subjectives[gi].Label + " "
 		}
